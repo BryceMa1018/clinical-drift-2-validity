@@ -1,0 +1,24 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Imaging arm: per-finding AUROC for the two backbones, on the 3{,}000-image test split. The leakage-free ImageNet ResNet-18 is the arm used throughout; the CXR-pretrained DenseNet-121 is reported because it is stronger and is used in the sensitivity analysis of the acquisition ladder.}
+\label{tab:s02}
+\begin{tabular}{lrrr}
+\toprule
+finding & positives & ImageNet (frozen) & CXR-pretrained \\
+\midrule
+Effusion & 133 & 0.857 & 0.913 \\
+Cardiomegaly & 71 & 0.789 & 0.932 \\
+Consolidation & 35 & 0.789 & 0.833 \\
+Atelectasis & 158 & 0.753 & 0.771 \\
+Pleural\_Thickening & 75 & 0.719 & 0.717 \\
+Mass & 122 & 0.713 & 0.870 \\
+Pneumothorax & 23 & 0.709 & 0.756 \\
+Emphysema & 26 & 0.709 & 0.558 \\
+Fibrosis & 55 & 0.677 & 0.681 \\
+Nodule & 166 & 0.630 & 0.688 \\
+Infiltration & 330 & 0.616 & 0.625 \\
+Pneumonia & 19 & 0.509 & 0.567 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,16 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sepsis arm: size calibration on true nulls. A 100-split estimate of 0.11 for the output channel prompted a 500-split re-run, which returned it to nominal; the first estimate was Monte Carlo noise.}
+\label{tab:s08}
+\begin{tabular}{llc}
+\toprule
+channel & splits & false-alarm rate \\
+\midrule
+C0 static & 100 & 0.04 \\
+C1 dynamic & 100 & 0.03 \\
+C3 output & 100 & 0.11 \\
+C3 output & 500 & 0.034 $[0.021,\,0.054]$ \\
+\bottomrule
+\end{tabular}
+\end{table}

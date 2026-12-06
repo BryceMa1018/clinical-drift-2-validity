@@ -1,0 +1,15 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sepsis arm: cohorts and frozen-model performance. \emph{Evaluable} hours are those for which the label is defined. The scores are uncalibrated by construction, which is why mean predicted risk exceeds prevalence by a factor of four to six.}
+\label{tab:s01}
+\begin{tabular}{llrrrrrrrr}
+\toprule
+role & era & stays & eval.\ h & pos.\ h & prev. & AUROC & AUPRC & lift & mean $\hat p$ \\
+\midrule
+control & 2014-2016 & 1{,}783 & 60{,}311 & 2{,}113 & 0.0350 & 0.8440 & 0.2877 & 8.213 & 0.2163 \\
+test1 & 2017-2019 & 1{,}446 & 60{,}259 & 1{,}339 & 0.0222 & 0.7920 & 0.1051 & 4.729 & 0.1863 \\
+test2 & 2020-2022 & 1{,}351 & 63{,}243 & 1{,}155 & 0.0183 & 0.7857 & 0.0758 & 4.153 & 0.1644 \\
+\bottomrule
+\end{tabular}
+\end{table}

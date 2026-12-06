@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Imaging arm: the exact CUSUM limit versus the bootstrap quantile. The analytic rows solve the CUSUM integral equation (Brook and Evans, 1972) for a per-observation tail probability $\alpha$; the implied column reports the per-period alarm probability that follows from it. The bootstrap rows calibrate the same stream directly on its null, at a per-period target of 1\%. The matched comparison is $\alpha=0.001$ against the $q_{99}$ row: the limits are 4.93 versus 4.87 (input) and 5.87 versus 6.17 (output), with realised false-alarm rates within Monte-Carlo error of the nominal 1\%. The failure mode is the level convention, not the approximation.}
+\label{tab:s04}
+\begin{tabular}{lcrrr}
+\toprule
+channel & $\alpha$ (per obs) & implied P(alarm) & $h$ & FPR achieved \\
+\midrule
+TAE & 0.050 & 40.1\% & 1.737 & 48.20\% \\
+TAE & 0.010 & 9.6\% & 3.089 & 9.22\% \\
+TAE & 0.001 & 1.0\% & 4.928 & 0.55\% \\
+BBSD & 0.050 & 40.1\% & 2.000 & 37.08\% \\
+BBSD & 0.010 & 9.6\% & 3.511 & 7.95\% \\
+BBSD & 0.001 & 1.0\% & 5.870 & 0.92\% \\
+\midrule
+TAE & bootstrap $q_{99}$ & --- & 4.870 & 0.62\% \\
+BBSD & bootstrap $q_{99}$ & --- & 6.167 & 0.62\% \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Sepsis arm: detection rate against admissions per side, dynamic reference fixed at 200 subjects. Twenty draws per cell, $p\le0.05$.}
+\label{tab:s15}
+\begin{tabular}{lrrrr}
+\toprule
+shift & $n$ & C0 & C1 & C3 \\
+\midrule
+gcs\_default\_50 & 100 & 1.00 & 1.00 & 1.00 \\
+gcs\_default\_50 & 200 & 1.00 & 1.00 & 1.00 \\
+gcs\_default\_50 & 300 & 1.00 & 1.00 & 1.00 \\
+gcs\_default\_50 & 500 & 1.00 & 1.00 & 1.00 \\
+noise\_35 & 100 & 1.00 & 0.15 & 0.20 \\
+noise\_35 & 200 & 1.00 & 0.50 & 0.65 \\
+noise\_35 & 300 & 1.00 & 0.70 & 0.80 \\
+noise\_35 & 500 & 1.00 & 1.00 & 1.00 \\
+none & 100 & 0.10 & 0.00 & 0.00 \\
+none & 200 & 0.00 & 0.00 & 0.00 \\
+none & 300 & 0.10 & 0.05 & 0.00 \\
+none & 500 & 0.00 & 0.00 & 0.00 \\
+temp\_fahrenheit & 100 & 1.00 & 1.00 & 0.00 \\
+temp\_fahrenheit & 200 & 1.00 & 1.00 & 0.05 \\
+temp\_fahrenheit & 300 & 1.00 & 1.00 & 0.00 \\
+temp\_fahrenheit & 500 & 1.00 & 1.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,15 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sepsis arm: the unit of inference. Forty random subject-level splits of the control era; both halves are drawn from one distribution, so every rejection is a false alarm. The row-level test rejects in every draw.}
+\label{tab:s07}
+\begin{tabular}{llr}
+\toprule
+permutation unit & design & false-alarm rate at $\alpha=0.05$ \\
+\midrule
+patient & one row per admission & 0.05 \\
+admission & one row per admission & 0.07 \\
+patient-hour & every hourly row independent & \textbf{1.00} \\
+\bottomrule
+\end{tabular}
+\end{table}

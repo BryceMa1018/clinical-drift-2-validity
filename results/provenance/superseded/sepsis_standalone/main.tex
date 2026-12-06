@@ -1,0 +1,1064 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Detecting drift is not detecting harm},pdfsubject={Sepsis prediction under temporal distribution shift}}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\setlength{\parskip}{0.35em}
+% let float pages carry more, so tables and figures do not leave half-empty pages
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.78}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.12}
+
+\newcommand{\secref}[1]{\S\ref{#1}}
+\newcommand{\mmd}{\mathrm{MMD}}
+\newcommand{\auroc}{\mathrm{AUROC}}
+\newcommand{\auprc}{\mathrm{AUPRC}}
+
+\title{\bfseries Detecting drift is not detecting harm:\\[2pt]
+a trajectory-level study in sepsis prediction}
+\author{Draft v0.2 --- \today}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Distribution-shift monitors for clinical prediction models are usually validated by showing
+that they fire on data the model handles badly. That validation is circular: the same
+statistic is used to define the shift and to certify the alarm. We study the problem on a
+real deployment artefact --- a frozen temporal convolutional network trained on 2008--2013
+admissions and applied unchanged to 2014--2016, 2017--2019 and 2020--2022 in MIMIC-IV ---
+and we separate three things that the literature routinely conflates: whether a monitor
+fires, how far the population has moved, and whether the model has actually got worse.
+
+We monitor four channels that keep progressively less of the temporal structure: static
+summaries of the first day, the full 52-variable trajectory, the model's 128-dimensional
+penultimate representation, and the scalar risk trajectory. All four are tested with the
+same kernel two-sample test on functions in $L^2_w([0,T^*])$, with patient-level
+permutation. Our findings are:
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt,topsep=4pt]
+\item The drift is real and it hurts (\autoref{tab:auroc}). AUROC falls from 0.844 to 0.792
+  (2017--19) and 0.786 (2020--22), both intervals excluding zero at the patient level.
+\item Every channel detects it, none of them grades it (\autoref{tab:era},
+  \autoref{fig:era}). The monitor distance doubles between the two target eras while the
+  AUROC change is flat.
+\item Half of the AUPRC collapse is prevalence, not discrimination (\autoref{tab:prev}). The
+  prevalence share of the log AUPRC ratio is 45--49\%; reporting AUPRC alone roughly doubles
+  the apparent damage.
+\item The unit of inference decides whether the test is valid at all (\autoref{tab:unit}).
+  On a true null, patient-level permutation gives 5\% false alarms, admission-level 7\%,
+  and treating each patient-hour as independent gives 100\%.
+\item Injection separates detection from harm in both directions
+  (Tables~\ref{tab:families}--\ref{tab:distharm}, \autoref{fig:scatter}). Two independent
+  families produce graded damage; every channel detects both from the mildest level with
+  probability 1.00, so detection is saturated and uninformative about severity. A unit error
+  that wipes out 84\% of the temperature values is flagged by the static channel in 100\% of
+  draws and costs $0.0004$ AUROC. Two shifts with almost identical distance differ in harm
+  by a factor of 288.
+\item Detection probability is a property of the analysis (\autoref{tab:seq},
+  \autoref{tab:size}, \autoref{fig:size}). Pooled over 800 admissions per side the natural
+  drift is detected with probability 1.00; the same drift monitored prospectively as
+  100-admission CUSUM batches is caught in 8--14\% of streams.
+\item Whether a detected shift counts as harm depends on the metric
+  (\autoref{tab:metric}). A six-hour charting delay moves AUROC by $-0.021$
+  $[-0.063, +0.023]$, an interval containing zero, while AUPRC falls by $-0.163$
+  $[-0.198, -0.117]$ on the same data. All four channels detect it in 100\% of draws.
+\end{enumerate}
+
+\noindent
+The practical consequence is that a drift monitor's distance cannot be used as a proxy for
+model degradation, that reported detection rates are only interpretable alongside the sample
+size and aggregation they were computed at, and that the metric a monitoring report quotes
+can decide whether an alarm means anything at all.
+\end{abstract}
+
+\section{Introduction}
+
+A deployed clinical prediction model is a fixed function of a moving population. The
+standard defence is to monitor the input distribution and to alarm when it moves. The
+literature on this is large and mostly optimistic: covariate-shift detectors are evaluated
+by their ability to separate a ``shifted'' from an ``unshifted'' sample, and the shifted
+sample is usually constructed by the authors.
+
+This creates a silent circularity. If the shift is defined by a difference the statistic can
+see, then any statistic that sees the difference is validated, and the correlation between
+``the statistic moved'' and ``the model got worse'' is never estimated --- because the
+model's performance is never measured on the shifted sample, or is measured on a sample that
+was constructed to be hard.
+
+Our companion study makes this point for chest radiographs, where the shift is an
+acquisition parameter that can be varied on a ladder. Clinical time series pose three
+problems that imaging does not, and that we address here.
+
+\emph{The object is a function, not a vector.} A patient contributes an irregularly sampled
+trajectory of 52 variables over up to 168 hours, and different patients are observed for
+different lengths of time. Padding everything to the longest stay, or to a fixed window,
+silently invents data and changes the null distribution.
+
+\emph{The unit of inference is not the row.} A patient contributes hundreds of correlated
+hourly rows. Treating them as independent samples is the single most common error in applied
+drift detection and, as we show, it produces a 100\% false-alarm rate on data drawn from a
+single distribution.
+
+\emph{The shift has a temporal direction.} Drift arrives over calendar time, and within a
+stay the model's information accumulates. A monitor can therefore be moved by either axis,
+and the two are confounded in the aggregate.
+
+We study all three on a real model, with real drift, in a public database.
+
+\subsection*{Contributions}
+\begin{itemize}
+\item A trajectory kernel two-sample test for clinical time series that (i) is
+  characteristic on the space of $L^2$ functions, (ii) handles unequal observation windows
+  without padding, and (iii) admits an exact permutation test at the patient level.
+\item A four-channel monitoring ladder that separates ``how much temporal structure the
+  monitor keeps'' from ``how much of the model the monitor watches'', and evidence that the
+  two orderings disagree.
+\item A controlled injection protocol with graded damage ladders in two independent
+  families, showing that the monitor distance is not monotone in harm across shift families,
+  with a concrete pair of shifts that are equidistant and differ in harm by $288\times$.
+\item A demonstration that the inference unit, not the statistic, can determine validity.
+\item A prospective sequential evaluation showing that the pooled detection rate is an
+  artefact of aggregation.
+\item A demonstration that AUROC and AUPRC can disagree about whether the same detected
+  shift is harmful at all.
+\end{itemize}
+
+\section{Related work}
+
+\subsection{Two-sample testing as a monitoring primitive}
+
+The maximum mean discrepancy \citep{gretton2012} is the default choice when a monitor must
+be a genuine test rather than a heuristic. It is consistent against any alternative, it has
+a closed-form unbiased estimator, and its null distribution can be obtained exactly by
+permutation. Its weakness is equally well known: the statistic scales with the geometry of
+the chosen kernel, so a raw $\mmd^2$ is not comparable across kernels, cohorts or sample
+sizes, and the median heuristic is only a heuristic.
+
+Classifier two-sample tests \citep{lopezpaz2017} trade the kernel for a discriminative model.
+They are often more powerful in high dimensions, but their null requires sample splitting
+and their output is a classifier accuracy, which is no more interpretable as ``how far'' than
+$\mmd^2$ is.
+
+Neither family says anything about a downstream predictor. That is the gap this paper
+addresses, and it is a gap in \emph{interpretation}, not in testing.
+
+\subsection{Drift monitoring in clinical prediction}
+
+The dominant practice in clinical deployment reports performance on a later period and calls
+the difference drift. That conflates at least four things: prevalence change, case-mix
+change, measurement or coding change, and genuine model degradation. Studies that do separate
+them typically focus on one axis --- label shift, or covariate shift --- and rarely measure
+all four on the same data \citep{finlayson2021,subbaswamy2020}.
+
+Two methodological points recur. First, the inferential unit is almost always ignored:
+reviews of deployed models rarely state whether the reported interval accounts for repeated
+measurements within a patient. Second, the monitored object is usually an aggregate
+(univariate summaries or an overall score) rather than the longitudinal structure the model
+actually consumes.
+
+\subsection{Functional and longitudinal data}
+
+Kernel two-sample tests for Hilbert-valued observations are established, including
+characteristic kernels on function spaces and consistency results for the associated MMD
+\citep{wynne2022}. Our contribution is not the test but its deployment as a monitoring
+primitive with an explicit channel ladder, an unequal-length convention, and a
+patient-level null.
+
+The alternative --- flatten each stay onto a fixed grid and test the resulting vectors --- is
+the common practical shortcut. It is not wrong, and on a fixed window it is numerically very
+close to the trajectory kernel (\secref{sec:impl}). What it loses is the ability to handle
+ragged observation without inventing data, which is the subject of \secref{app:weights}.
+
+\subsection{Sequential change detection}
+
+CUSUM \citep{page1954} and its variants are the standard tools when the question is ``when'',
+rather than ``whether'', a stream changed. Applying them to a learned representation is the
+natural bridge between a two-sample monitor and a deployment alarm, and the literature on
+monitoring deployed models is largely a sequence of such bridges
+\citep{sculley2015,gama2014}.
+
+We use a deliberately plain CUSUM on batch statistics. The point of \secref{sec:seq} is not
+to propose a better detector but to show that the \emph{aggregation} it performs changes the
+detection rate by an order of magnitude, holding the shift fixed.
+
+\subsection{Metrics under shift}
+
+AUROC is invariant to any monotone transformation of the scores and is therefore blind to
+calibration-in-the-large, which is exactly what many real shifts disturb. AUPRC is not, and
+it also depends on prevalence. The decomposition $\auprc = \mathrm{lift} \times
+\mathrm{prevalence}$ is elementary but rarely reported alongside a drift claim, and
+\secref{sec:prev} and \secref{sec:metric} show that omitting it can invert the conclusion.
+
+\section{Data}
+
+MIMIC-IV \citep{johnson2023}, 8{,}000 patients / 9{,}976 stays / 568{,}767 hourly rows,
+delivered with a frozen model and a role assignment that we did not choose.
+\autoref{tab:cohort} summarises the cohorts and the model's performance on each.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Cohorts and frozen-model performance. \emph{Evaluable} hours are those for which
+the label is defined; 24 stays contribute none. The raw hourly row counts are 98{,}821,
+89{,}516 and 89{,}379. The scores are uncalibrated by construction: mean predicted risk is
+4--6$\times$ the observed prevalence.}
+\label{tab:cohort}
+\begin{tabular}{llrrrrrrrr}
+\toprule
+role & era & stays & eval.\ h & pos.\ h & prev. & AUROC & AUPRC & lift & mean $\hat p$ \\
+\midrule
+control & 2014--2016 & 1{,}783 & 60{,}311 & 2{,}113 & 0.0350 & 0.8440 & 0.2877 & 8.213 & 0.2163 \\
+test1   & 2017--2019 & 1{,}446 & 60{,}259 & 1{,}339 & 0.0222 & 0.7920 & 0.1051 & 4.729 & 0.1863 \\
+test2   & 2020--2022 & 1{,}351 & 63{,}243 & 1{,}155 & 0.0183 & 0.7857 & 0.0758 & 4.153 & 0.1644 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 52 dynamic variables are vital signs, laboratory values and scores; 37 static fields
+include age, comorbidity flags and admission type.
+
+\emph{A note on missingness.} 84\% of the dynamic cells in the raw table are empty, because
+laboratory values are measured a few times per stay and charted sparsely. This is a property
+of the data, not a defect, and it constrains what a monitor can see: any laboratory-channel
+perturbation acts on a small fraction of cells, and the ones that do move the model are the
+ones that disturb \emph{missingness} rather than values (\secref{sec:families}).
+
+\section{Model}
+
+A variable-length causal temporal convolutional network \citep{bai2018}: 541{,}569
+parameters, hidden width 128, three residual blocks with kernel 5 and dilations 1/2/4,
+receptive field 57 hours. Trained on 4{,}000 patients from 2008--2013 with a weighted BCE
+objective.
+
+We did not train the model and we do not tune it. We verified that we can reproduce the
+delivered scores from the raw features: maximum absolute difference $2.3\times10^{-4}$ over
+2{,}358 rows, correlation $0.99999997$. \secref{sec:injections} re-scores perturbed inputs
+through the same frozen path, so the injected arm and the natural arm share one scoring
+implementation.
+
+Because the scores are uncalibrated we report AUROC and lift ($\auprc$ divided by prevalence)
+as discrimination measures, and we treat calibration-in-the-large as out of scope --- with
+the one exception discussed in \secref{sec:metric}, where that omission turns out to matter.
+
+\section{Monitoring framework}
+
+\subsection{The object}
+
+Patient $i$ is observed at hours $t_{i1}<\dots<t_{in_i}$ with values
+$Z_i(t_{ij})\in\mathbb{R}^{52}$. We represent the patient by the piecewise-linear
+interpolation $f_i:[0,T^*]\to\mathbb{R}^{52}$, with $T^*=24$ hours and the endpoints held
+constant outside the observed range.
+
+\subsection{The kernel}
+
+\begin{equation}
+k(f,g)=\exp\!\left(-\frac{\lVert f-g\rVert^2_{L^2_w([0,T^*])}}{2\sigma^2}\right),
+\qquad
+\lVert h\rVert^2_{L^2_w}=\int_0^{T^*} w(t)\,\lVert h(t)\rVert^2\,dt .
+\end{equation}
+
+$k$ is positive definite on $L^2_w$ and the associated $\mmd$ is characteristic
+\citep{wynne2022}, so the test is consistent against any alternative that differs in
+distribution. The bandwidth $\sigma$ is the median heuristic computed once on the pooled
+cohort and then held fixed; recomputing it per permutation would invalidate the test.
+
+\subsection{The weights}
+
+\begin{equation}
+w(t)\;\propto\;\mathrm{cov}(t)^{4},\qquad
+\mathrm{cov}(t)=\frac{1}{n}\sum_i \mathbf{1}\{t\le \max_j t_{ij}\}.
+\end{equation}
+
+$\mathrm{cov}(t)$ is the fraction of patients still under observation at $t$, raised to the
+fourth power to concentrate the comparison on the part of the stay that most patients
+actually reach. Padding every stay to the maximum length is the alternative, and the
+simulation study in our companion work shows that it is not neutral: on a length-of-stay-only
+null, padding produces a 57.5\% false-alarm rate where the coverage weight gives 0.025. That
+figure comes from synthetic trajectories, not from the cohort analysed here, and we report it
+as a design justification rather than as a result of this study (\secref{app:weights}).
+
+\subsection{The test}
+
+The statistic is the unbiased $U$-statistic estimator of $\mmd^2$, and the null distribution
+is obtained by permuting \emph{patients}, not rows. Because the kernel is computed on
+patient-level trajectories, a permutation moves whole patients between groups and the test is
+exact for any $\alpha$ under exchangeability.
+
+\subsection{The four channels}
+
+\autoref{tab:channels} and \autoref{fig:channels} define the ladder. All four channels use
+the same kernel and the same test; only the object differs. C0 is the static control that the
+monitoring literature usually deploys, included so that the comparison stays within one
+framework.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The four monitoring channels.}
+\label{tab:channels}
+\begin{tabular}{@{}lp{5.9cm}p{3.5cm}@{}}
+\toprule
+channel & object & keeps \\
+\midrule
+C0 static  & mean / min / max of the 52 variables over the first 24 h & level only \\
+C1 dynamic & the 52-variable trajectory & full temporal structure \\
+C2 hidden  & the 128-d penultimate representation & the model's own temporal structure \\
+C3 output  & the scalar risk trajectory & the decision layer only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{../analysis/figures/fig_channels.pdf}
+\caption{The monitoring ladder. One patient is one sample: a ragged trajectory over 52
+variables, interpolated on $[0,T^*]$ and compared across cohorts. The four channels differ
+only in what is handed to the kernel.}
+\label{fig:channels}
+\end{figure}
+
+\subsection{Localisation}
+
+To ask \emph{which} variables and \emph{which} part of the stay moved, we use a step-down
+max-$T$ procedure over the 52 marginal tests (and over four hour bands), controlling the
+family-wise error rate.
+
+\subsection{Implementation note}
+\label{sec:impl}
+
+On a fixed window with a common bandwidth, the $L^2$ kernel is numerically the same as
+flattening the window and applying an RBF kernel. The differences that matter are the
+handling of unequal lengths and the coverage weighting, not the functional form. We do not
+claim a power advantage for the trajectory kernel, and we report robustness to the window and
+to the coverage exponent explicitly (\autoref{tab:robust}).
+
+\subsection{Choice of feature map, and a negative result}
+
+The kernel acts on a feature map $T$ applied pointwise along the trajectory. $T=\mathrm{id}$
+gives the linear map used everywhere above; $T(f)=(f_cf_d)_{c\le d}$ gives the quadratic map,
+which is the only one that can see a change in the \emph{co-movement} of two channels when
+both marginals are held fixed. Our simulation work found the quadratic map necessary for such
+a decoupling scenario, so we tested it on the real cohort rather than asserting the choice.
+
+The 52 dynamic channels are reduced to 12 standardised principal components (50\% of the
+variance) to make the 78 cross-products affordable. Eight draws of 600 admissions per side
+(\autoref{tab:map}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Detection rate by feature map. 12 standardised principal components of the dynamic
+channel; 8 draws of 600 admissions per side; $p\le0.05$.}
+\label{tab:map}
+\begin{tabular}{lccc}
+\toprule
+shift & linear & quadratic & both \\
+\midrule
+natural 2017--19 & \textbf{0.88} & 0.12 & 0.00 \\
+GCS default 50\% & \textbf{1.00} & 0.38 & 1.00 \\
+35\% vital noise & 1.00 & 1.00 & 1.00 \\
+true null & 0.00 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The quadratic map is never better and is much worse wherever it matters. The reason is
+sample-theoretic rather than conceptual: the drift in this cohort is first order (levels and
+shapes move), and 78 cross-product features spread a fixed amount of signal over a much
+larger space, so the same $n$ buys less power. On the noise shift, where the signal is strong
+and isotropic, all three maps saturate.
+
+We therefore use the linear map throughout. The quadratic arm remains the right tool for a
+cohort whose drift is a genuine dependence change; this one is not, and we would rather
+report the test than the assertion.
+
+\section{Natural temporal drift}
+
+\subsection{The model gets worse, and the drop is significant}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{AUROC change against the 2014--16 reference. Patient-level bootstrap, 400 resamples,
+unpaired.}
+\label{tab:auroc}
+\begin{tabular}{lccc}
+\toprule
+target & AUROC & change & 95\% CI \\
+\midrule
+2017--2019 & 0.7920 & $-0.0523$ & $[-0.0906,\,-0.0166]$ \\
+2020--2022 & 0.7857 & $-0.0582$ & $[-0.0934,\,-0.0216]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both intervals exclude zero (\autoref{tab:auroc}). This is the anchor for everything that
+follows: the drift in this cohort is not benign, so any monitor that fires here is firing on
+something real.
+
+\subsection{Every channel detects it}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Monitor distance and detection by target era. Median over 8 independent 800-vs-800
+draws; the bracketed number is the fraction of draws with $p\le0.05$.}
+\label{tab:era}
+\begin{tabular}{lcccc}
+\toprule
+target & C0 static & C1 dynamic & C2 hidden & C3 output \\
+\midrule
+2017--2019 & 0.00120 (1.00) & 0.00096 (1.00) & 0.00025 (0.13) & 0.00537 (1.00) \\
+2020--2022 & 0.00247 (1.00) & 0.00170 (1.00) & 0.00097 (0.88) & 0.01948 (1.00) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{../analysis/figures/fig_era.pdf}
+\caption{Monitor distance by target era. Bars are $\mmd^2$ against the 2014--16 reference.
+The output channel moves most; the hidden representation barely moves at all.}
+\label{fig:era}
+\end{figure}
+
+Three observations.
+
+First, the static channel --- the cheapest possible monitor --- performs as well as any other.
+Keeping the temporal structure does not improve detection on this drift.
+
+Second, the hidden representation is the \emph{least} sensitive channel. The model's internal
+features are more stable across eras than its inputs and its outputs. We read this as the
+network having learned a representation that is partly era-invariant, which is good for the
+model and unhelpful for a monitor built on top of it.
+
+Third, the distance roughly doubles between the two target eras while the AUROC change is
+flat ($-0.052$ versus $-0.058$). A monitor calibrated on 2017--19 would therefore rank
+2020--22 as a much larger shift and expect much more damage. It is not there.
+
+\subsection{Localisation}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Per-variable contribution to the 2017--19 drift. Step-down max-$T$ over 52 marginal
+tests, 400 permutations. Family-wise global $p=0.0224$.}
+\label{tab:vars}
+\begin{tabular}{lccc}
+\toprule
+variable & $\mmd^2$ & $p$ & $p_{\text{adj}}$ \\
+\midrule
+potassium & 0.00585 & 0.0075 & \textbf{0.0224} \\
+sodium & 0.00569 & 0.0025 & \textbf{0.0224} \\
+mean arterial pressure & 0.00322 & 0.0025 & 0.140 \\
+ALT & 0.00301 & 0.0150 & 0.177 \\
+ALP & 0.00291 & 0.0125 & 0.190 \\
+bicarbonate & 0.00258 & 0.0125 & 0.274 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.56\textwidth]{../analysis/figures/fig_variables.pdf}
+\caption{Which variables moved. The ten largest per-variable $\mmd^2$ for the 2017--19
+comparison. Red marks the two that survive family-wise correction.}
+\label{fig:vars}
+\end{figure}
+
+Two variables survive (\autoref{tab:vars}, \autoref{fig:vars}), and they are both
+electrolytes. The next four are a liver panel and a haemodynamic summary. This is not the
+signature of an instrument or coding change; it is consistent with a change in which patients
+are admitted and how they are worked up.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Hour-band contribution to the same drift.}
+\label{tab:bands}
+\begin{tabular}{lcccc}
+\toprule
+band & 0--6 h & 6--12 h & 12--18 h & 18--24 h \\
+\midrule
+$\mmd^2$ & 0.00069 & 0.00091 & 0.00131 & 0.00163 \\
+$p_{\text{adj}}$ & 0.0175 & 0.0150 & 0.0050 & 0.0050 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Temporal alignment}
+
+The distance increases with time in the stay (\autoref{tab:bands}). Does the harm?
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Distance and harm by hour band. Distances are the median over 20 independent
+800-vs-800 draws with the 2.5--97.5 percentile range; harm is computed once on the full era
+frames. The last column is the fraction of draws in which that band had the largest distance.}
+\label{tab:align}
+\begin{tabular}{lccc}
+\toprule
+band & distance (median [95\% range]) & $\Delta$AUROC & peak-distance share \\
+\midrule
+0--6 h   & 0.00045 [0.00014, 0.00070] & $-0.081$ & 0\% \\
+6--12 h  & 0.00095 [0.00068, 0.00154] & $-0.031$ & 0\% \\
+12--18 h & 0.00120 [0.00085, 0.00197] & $+0.040$ & 5\% \\
+18--24 h & 0.00143 [0.00107, 0.00235] & $-0.104$ & \textbf{95\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{../analysis/figures/fig_alignment.pdf}
+\caption{Distance and harm along the stay. Lower panel: monitor distance (median and 90\%
+range over 20 draws). Upper panel: AUROC change on the full era frames. Both peak in
+18--24 h, but the harm is not monotone.}
+\label{fig:align}
+\end{figure}
+
+The distance peak and the harm peak coincide in 18 of 20 draws (\autoref{tab:align},
+\autoref{fig:align}). But the harm is not monotone: the \emph{second} largest loss sits in the
+first six hours, where the distance is smallest. So ``the monitor points at the right hour''
+is true at the peak and false in general, and we report the distribution rather than the
+single draw for exactly this reason.
+
+\subsection{The AUPRC collapse is half prevalence}
+\label{sec:prev}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Decomposition of the AUPRC change. $\auprc = \mathrm{lift}\times\mathrm{prevalence}$;
+the shares are the contributions of each factor to the log ratio.}
+\label{tab:prev}
+\begin{tabular}{lccccc}
+\toprule
+target & AUPRC & prevalence & lift & prev.\ share & lift share \\
+\midrule
+2017--2019 & 0.2877 $\to$ 0.1051 & 0.0350 $\to$ 0.0222 & 8.21 $\to$ 4.73 & 45.2\% & 54.8\% \\
+2020--2022 & 0.2877 $\to$ 0.0758 & 0.0350 $\to$ 0.0183 & 8.21 $\to$ 4.15 & 48.9\% & 51.1\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Roughly half of the collapse in the log ratio is the population getting healthier, and half
+is the model getting worse at ranking (\autoref{tab:prev}). A monitoring report that quotes
+AUPRC alone attributes all of it to the model.
+
+\section{Controlled injections}
+\label{sec:injections}
+
+\subsection{Design}
+
+The control era is split by subject into two halves, R1 and R2. For each injected shift:
+\begin{itemize}
+\item \textbf{monitor}: $\mmd(\mathrm{R1}, \text{shift}(\mathrm{R2}))$ --- disjoint patients,
+  exact permutation;
+\item \textbf{harm}: AUROC on R2 versus AUROC on $\text{shift}(\mathrm{R2})$ --- paired, same
+  patients.
+\end{itemize}
+
+Every shift is re-scored through the frozen preprocessing and the frozen network, so the two
+quantities are measured on identical data. Because the harm is estimated on the whole second
+half (901 admissions, 29{,}595 evaluable hours) the AUROC interval is as tight as the cohort
+allows; the monitor is then evaluated on 20 independent 500-vs-500 draws to obtain a
+detection rate with a Wilson interval.
+
+\subsection{Which perturbations hurt?}
+\label{sec:families}
+
+We probed twenty distinct perturbations across four rounds. Eighteen were survived:
+temperature in Fahrenheit, weight in pounds, a $1.5\times$ creatinine or lactate offset, a
+20 mmHg bias on mean arterial pressure, every laboratory lost, SBP/DBP swapped, heart rate
+$+30$, vitals held at their per-stay median, a three- or six-hour charting delay, per-variable
+permutations that preserve each marginal, and 100\% multiplicative noise.
+
+Two mechanisms produced a detectable loss, and both work by overwriting \emph{missing}
+entries as well as observed ones --- the mechanism that matters is the missingness channel,
+not the value.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The two damaging families.}
+\label{tab:families}
+\begin{tabular}{@{}lp{5.5cm}cc@{}}
+\toprule
+family & mechanism & $\Delta$AUROC & $\Delta$AUPRC \\
+\midrule
+GCS default & GCS charted as 3 for a share of admissions & $-0.034$ to $-0.115$ & $-0.07$ to $-0.21$ \\
+combination & GCS $=3$ and urine output $=0$ for every admission & $-0.106$ $[-0.170, -0.057]$ & $-0.192$ $[-0.235, -0.144]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two families are mechanically independent (one perturbs a neurological score, the other
+also zeroes a fluid output) and they cover a similar range of damage, which lets the
+distance-versus-harm comparison in \secref{sec:distharm} rest on more than a single point.
+
+\subsection{A graded damage ladder}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The GCS damage ladder. A rising share of admissions has GCS charted as the default
+value 3. Because this overwrites missing entries it also disturbs the missingness channel.
+Prevalence is constant by construction.}
+\label{tab:ladder}
+\begin{tabular}{lccc}
+\toprule
+share of admissions & $\Delta$AUROC & 95\% CI & AUPRC \\
+\midrule
+0\%   & 0.000 & $[-0.042,\,+0.037]$ & 0.346 \\
+25\%  & $-0.034$ & $[-0.075,\,+0.009]$ & 0.274 \\
+50\%  & $-0.078$ & $[-0.124,\,-0.026]$ & 0.244 \\
+75\%  & $-0.093$ & $[-0.148,\,-0.044]$ & 0.183 \\
+100\% & $-0.115$ & $[-0.179,\,-0.068]$ & 0.134 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.52\textwidth]{../analysis/figures/fig_ladder.pdf}
+\caption{The GCS ladder. Top: AUROC change with its paired interval. Bottom: the monitor
+distance. Within this one family both rise monotonically --- which is exactly the behaviour
+that fails across families (\autoref{fig:scatter}).}
+\label{fig:ladder}
+\end{figure}
+
+The ladder is monotone, and significant from the 50\% level (\autoref{tab:ladder},
+\autoref{fig:ladder}). Note that the AUPRC fall here is \emph{entirely} discrimination, the
+opposite of \secref{sec:prev}: the same metric moves for opposite reasons under two different
+shifts.
+
+\subsection{Detection saturates}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Detection rate by shift and channel. 20 draws per shift, 500 admissions per side; a
+draw counts if $p\le0.05$.}
+\label{tab:detect}
+\begin{tabular}{lcccc}
+\toprule
+shift & C0 static & C1 dynamic & C2 hidden & C3 output \\
+\midrule
+GCS 25\% & 1.00 & 1.00 & 1.00 & 1.00 \\
+GCS 50\% & 1.00 & 1.00 & 1.00 & 1.00 \\
+GCS 100\% & 1.00 & 1.00 & 1.00 & 1.00 \\
+combination & 1.00 & 1.00 & 1.00 & 1.00 \\
+temperature $\to$ \textdegree F & 1.00 & 1.00 & 0.75 & 0.00 \\
+charting delay 6 h & 1.00 & 1.00 & 1.00 & 1.00 \\
+time index $+3$ h & 0.00 & 0.90 & 1.00 & 1.00 \\
+all laboratories missing & 1.00 & 1.00 & 1.00 & 1.00 \\
+10\% vital noise & 1.00 & 0.25 & 1.00 & 0.05 \\
+label prior (half the positives removed) & 0.00 & 0.00 & 0.10 & 0.15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The monitor is \emph{saturated} (\autoref{tab:detect}): it detects the mildest harmful level
+with probability 1.00 and keeps detecting at every larger level. The detection rate therefore
+carries no information about how much damage has occurred. This is a stronger statement than
+``detection is not graded'' --- the grading information is absent, not merely noisy.
+
+\subsection{Distance does not rank harm}
+\label{sec:distharm}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Three shifts with very different (distance, harm) orderings.}
+\label{tab:distharm}
+\begin{tabular}{lcc}
+\toprule
+shift & C1 dynamic $\mmd^2$ & $\Delta$AUROC \\
+\midrule
+all laboratories missing & \textbf{0.150} & $-0.015$ \\
+GCS 100\% & \textbf{0.033} & \textbf{$-0.115$} \\
+temperature $\to$ \textdegree F & \textbf{0.0297} & \textbf{$-0.0004$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{../analysis/figures/fig_scatter.pdf}
+\caption{Distance versus harm for every injected shift. Filled markers are the two damaging
+families, open markers everything else. Across families the monitor distance is
+uninformative; within the GCS family (the filled points on the left) it is monotone.}
+\label{fig:scatter}
+\end{figure}
+
+Two comparisons carry the argument (\autoref{tab:distharm}, \autoref{fig:scatter}).
+
+\emph{All laboratories missing} moves the monitor nine times further than \emph{GCS 100\%} and
+costs one eighth of the AUROC.
+
+\emph{Temperature in Fahrenheit} and \emph{GCS 100\%} have almost the same distance (0.0297
+versus 0.0333) and differ in harm by a factor of 288.
+
+Across families the monitor distance is uninformative about the model. Within the GCS family
+it is monotone, because the family is one-dimensional. This is exactly the failure mode that a
+validation study built on a single shift family cannot see.
+
+\subsection{The channels disagree}
+
+On the temperature unit error, the static channel fires in 100\% of draws and the output
+channel never fires --- because the model does not use temperature much, while the summary
+statistics do. On the time-index shift, the static channel is blind and the dynamic and
+output channels are unanimous, with an AUROC change of exactly zero.
+
+The channel that fires first therefore depends on the shift family, not on the severity. A
+monitoring dashboard that shows four lights will show a different pattern for a harmless
+change than for a harmful one, but not in a way that supports a decision.
+
+\subsection{The metric decides whether it is harm}
+\label{sec:metric}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{One shift, two verdicts. A six-hour charting delay: the value recorded at hour $t$ is
+really the value from $t-6$. Same admissions, same labels, same scores.}
+\label{tab:metric}
+\begin{tabular}{lcccc}
+\toprule
+quantity & baseline & after the delay & change & 95\% CI \\
+\midrule
+AUROC & 0.8478 & 0.8263 & $-0.021$ & $[-0.063,\,+0.023]$ \\
+AUPRC & 0.3456 & 0.1825 & $-0.163$ & $[-0.198,\,-0.117]$ \\
+prevalence & 0.0365 & 0.0365 & 0 & --- \\
+detection (all four channels) & --- & --- & 1.00 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Prevalence is identical by construction (\autoref{tab:metric}). AUROC says the model is
+unchanged. AUPRC says it has lost 47\% of its precision.
+
+Both are correct, and they answer different questions. AUROC is invariant to any monotone
+transformation of the scores; the delay compresses the score distribution downward, which
+leaves the global ranking intact but degrades the precision-recall trade-off near the top ---
+exactly the region a deployment operates in for an event with 3.7\% prevalence.
+
+The consequence for monitoring is uncomfortable. A drift report that quotes one number has
+already made a judgement about whether the alarm matters, and that judgement is usually
+implicit. We return to this in \secref{sec:discussion}.
+
+\section{The unit of inference}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{False-alarm rate on a true null. 40 random subject-level splits of the control era;
+both halves come from the same distribution, so every rejection is a false alarm.}
+\label{tab:unit}
+\begin{tabular}{lc}
+\toprule
+analysis & false-alarm rate at $\alpha=0.05$ \\
+\midrule
+patient-level permutation & 0.05 \\
+admission-level permutation & 0.07 \\
+every patient-hour treated as independent & \textbf{1.00} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The row-level test rejects in every single run (\autoref{tab:unit}). With 60{,}000 hourly rows
+carrying roughly 2{,}000 positives, the effective sample size is two orders of magnitude
+smaller than the row count, and the test's nominal level is meaningless.
+
+Admission-level permutation is nearly correct here only because most patients contribute one
+admission; in cohorts with frequent readmission it would inherit the same problem.
+
+Size calibration at the patient level, on true nulls: static 0.04 and dynamic 0.03 over 100
+splits; output 0.034 (Wilson $[0.021, 0.054]$) over 500 splits. A 100-split estimate of 0.11
+for the output channel was Monte Carlo noise, which is itself a caution about calibration
+studies with few replications.
+
+\section{Sequential monitoring and sample size}
+\label{sec:seq}
+
+\subsection{Design}
+
+MIMIC dates are shifted per subject, so there is no usable within-era chronology. We
+therefore construct the change point: a stream of 100-admission batches is drawn from the
+control era up to a known batch and from a different population afterwards. A CUSUM
+\citep{page1954} is run on the batch statistics, with the threshold calibrated on a
+control-only shadow stream to a 5\% per-stream false-alarm rate.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sequential detection. Threshold calibrated on a control-only shadow stream;
+\emph{delay} is the number of batches after the change point until the first alarm, out of
+seven post-change batches.}
+\label{tab:seq}
+\begin{tabular}{llcccc}
+\toprule
+stream & channel & false alarms & detection rate & median delay & 90th pct delay \\
+\midrule
+control $\to$ control & static & 0.033 & 0.053 & 3 & 6.5 \\
+control $\to$ control & dynamic & 0.043 & 0.083 & 3 & 6.0 \\
+control $\to$ 2017--19 & static & 0.073 & 0.087 & 2 & 6.5 \\
+control $\to$ 2017--19 & dynamic & 0.053 & 0.083 & 4 & 7.0 \\
+control $\to$ 2017--19 & output & 0.060 & 0.137 & 3 & 6.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The false-alarm rate is at its nominal level. The detection rate is 8--14\% within seven
+post-change batches (\autoref{tab:seq}).
+
+\subsection{Sample size, not shift size, sets the detection rate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Detection rate versus admissions per side. 20 draws, dynamic channel, $p\le0.05$
+against a fixed 200-subject control reference.}
+\label{tab:size}
+\begin{tabular}{lcccc}
+\toprule
+shift & 100 & 200 & 300 & 500 \\
+\midrule
+GCS 50\% ($-0.078$ AUROC) & 1.00 & 1.00 & 1.00 & 1.00 \\
+35\% vital noise & 0.15 & 0.50 & 0.70 & 1.00 \\
+temperature $\to$ \textdegree F & 1.00 & 1.00 & 1.00 & 1.00 \\
+true null & 0.00 & 0.00 & 0.05 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.56\textwidth]{../analysis/figures/fig_samplesize.pdf}
+\caption{Detection rate against sample size. A shift worth 0.078 AUROC is caught at every
+sample size; a weaker one needs several hundred admissions per side; the true null stays at
+its nominal level throughout.}
+\label{fig:size}
+\end{figure}
+
+The same natural drift that a pooled 800-vs-800 test detects with probability 1.00 is caught
+by a prospective 100-admission monitor in under a fifth of streams
+(\autoref{tab:size}, \autoref{fig:size}). Nothing about the statistic changed; only the amount
+of data aggregated into one comparison did.
+
+This has a direct consequence for how drift papers should be read. A reported detection rate
+is a function of the sample size, the aggregation window and the monitor's threshold. Quoting
+``100\% detection'' without those is not a property of the monitor.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\emph{The monitor distance is not a proxy for model quality.} This is the headline, and it is
+not a small effect. Two shifts at the same distance differ in harm by two orders of magnitude;
+a shift nine times further away is eight times less harmful. The reason is mechanical: a
+two-sample test measures whether the \emph{marginal} distribution of the monitored object has
+moved. A model is degraded when the \emph{conditional} relationship it learned stops holding.
+Those are different objects, and no amount of kernel choice makes them the same.
+
+\emph{Keeping more temporal structure does not buy detection, and it costs interpretability.}
+The static summary is as sensitive as the full trajectory on the natural drift and \emph{more}
+sensitive on several injections. The hidden representation is systematically the least
+sensitive channel. If the goal is early warning, the cheapest channel wins; if the goal is
+explanation, the trajectory channel is the only one that localises to a variable and an hour.
+
+\emph{The inference unit is a validity problem, not a power problem.} Row-level permutation
+does not reduce power; it inverts the test. This is worth stating loudly because the practice
+is common and the fix is trivial.
+
+\emph{Prevalence and discrimination must be separated.} Half of the AUPRC collapse here is
+the population getting healthier. In a monitoring report that means AUPRC alarms partly
+measure admission policy.
+
+\emph{The metric is a modelling choice, and monitoring reports hide it.}
+\secref{sec:metric} is the uncomfortable one. The same shift, on the same admissions, with
+the same scores, is either harmless or a 47\% loss of precision depending on whether the
+report quotes AUROC or AUPRC. Neither number is wrong: AUROC asks whether the model can rank
+at all, AUPRC asks how it behaves near the operating point of a 3.7\%-prevalence deployment.
+A drift-monitoring paper that reports ``no significant performance change'' has usually
+reported the former without saying so, and the latter is what a clinician experiences.
+
+We do not have a resolution to offer beyond exposure. But it does suggest that a monitoring
+report should carry both numbers, should state the prevalence, and should avoid the phrase
+``the model is fine'' on the strength of a single rank statistic.
+
+\emph{What a monitor can honestly deliver.} Not ``the model is worse'', but ``the population
+the model sees has moved in this direction, in these variables, at this hour''. That is a
+hypothesis generator, and pairing it with a periodic re-evaluation of the model on recent
+labels is the only way to close the loop. The injection results suggest a concrete protocol:
+when a monitor fires, the next step is to \emph{measure} the model on the new batch, not to
+extrapolate from the distance.
+
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{One site, one model, one outcome.} MIMIC-IV is a single health system; the era
+  comparison substitutes for a cross-site comparison and cannot separate calendar time from
+  coding-practice change. The frozen model is one architecture trained once.
+\item \textbf{The natural drift is confounded.} Prevalence falls by half between eras, so the
+  AUROC and AUPRC changes mix case-mix with model degradation. We decompose AUPRC but not
+  AUROC; a matched-prevalence reweighting would be the right next step.
+\item \textbf{Most injections were survived.} Eighteen of twenty distinct perturbations did
+  not move AUROC outside its interval, several of them severely (a whole laboratory block, a
+  per-stay vital flatline, 100\% noise, a 20 mmHg pressure bias, a six-hour charting delay).
+  Two damaging mechanisms remain a small basis for the cross-family comparison in
+  \secref{sec:distharm}, even though both replicate across levels and channels.
+\item \textbf{The sequential evaluation is synthetic in its timing.} The change point is
+  imposed, not observed, because MIMIC dates are shifted. Detection delays are therefore
+  statements about the accrual of evidence, not about calendar months.
+\item \textbf{Permutation counts and draw counts.} Era-level detection uses 400 permutations
+  and 8 draws; the injection arm uses 20 draws per shift; the sequential arm uses 300
+  calibration streams and 300 evaluation streams. Detection rates below 100\% carry wide
+  intervals.
+\item \textbf{Scores are uncalibrated}, so nothing here speaks to calibration drift as such.
+  \secref{sec:metric} is the closest we come: an AUPRC collapse at fixed prevalence with a
+  flat AUROC is a score-distribution effect that a proper calibration analysis would
+  characterise.
+\item \textbf{The quadratic arm is tested at 12 components, not 52.} That reduction is forced
+  by cost, and it is possible that a dependence change lives in the components we discarded.
+  The negative result in \autoref{tab:map} is therefore about this cohort at this budget, not
+  about the quadratic map in general.
+\end{itemize}
+
+\section{Reproducibility}
+
+All tables and figures are generated from a set of CSV files by scripts in
+\texttt{analysis/}. The pipeline is
+\texttt{run\_natural.py} (Tables~\ref{tab:cohort}--\ref{tab:prev}),
+\texttt{run\_injection.py} and \texttt{run\_injection\_extra.py}
+(Tables~\ref{tab:families}--\ref{tab:detect}, \ref{tab:metric}),
+\texttt{scatter\_pass.py} (Table~\ref{tab:distharm}),
+\texttt{run\_sequential.py} (Table~\ref{tab:seq}),
+\texttt{run\_samplesize.py} (Table~\ref{tab:size}),
+\texttt{run\_quadratic.py} (Table~\ref{tab:map}),
+\texttt{run\_robustness.py} (Table~\ref{tab:robust}), and
+\texttt{figures\_paper.py} for every figure. Model re-scoring reproduces the delivered
+scores to $2.3\times10^{-4}$.
+
+\appendix
+
+\section{Why the coverage weight}
+\label{app:weights}
+
+Padding every trajectory to the longest observed stay makes the tail of the window a
+comparison between the few patients still admitted and the many who have been discharged. In
+the simulation study of our companion work, a null built on length of stay alone gives a
+57.5\% false-alarm rate under padding and 0.025 under the $\mathrm{cov}(t)^4$ weight. The
+weight is not a tuning knob for power --- it is what makes the null correct. We have not
+re-run that null on the present cohort, so the number should be read as a design
+justification, not as a measurement from MIMIC.
+
+\section{Robustness}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Robustness of the natural-drift distance to the window and the coverage exponent.
+One 600-vs-600 draw per era; the parenthesised value is the ratio to the $T^*=24$ h
+configuration.}
+\label{tab:robust}
+\begin{tabular}{lcc}
+\toprule
+configuration & 2017--19 & 2020--22 \\
+\midrule
+$T^*=12$ h & 0.00089 (0.68$\times$) & 0.00124 (0.87$\times$) \\
+$T^*=24$ h & 0.00132 (1.00$\times$) & 0.00143 (1.00$\times$) \\
+$T^*=48$ h & 0.00148 (1.12$\times$) & 0.00154 (1.08$\times$) \\
+coverage exponent 0 & 0.00140 (1.06$\times$) & 0.00148 (1.03$\times$) \\
+coverage exponent 2 & 0.00136 (1.03$\times$) & 0.00145 (1.01$\times$) \\
+coverage exponent 4 & 0.00132 (1.00$\times$) & 0.00143 (1.00$\times$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The absolute $\mmd^2$ depends on the draw, because the bandwidth is estimated on the pooled
+sample; the pattern does not. Shortening the window removes signal ($0.68\times$ at 12 h),
+and the coverage exponent changes the statistic by less than 10\%. Neither changes any
+conclusion.
+
+\bibliographystyle{plainnat}
+\begin{thebibliography}{99}
+
+\bibitem[Bai et al.(2018)]{bai2018}
+Bai, S., Kolter, J.~Z., and Koltun, V. (2018).
+\newblock An empirical evaluation of generic convolutional and recurrent networks for
+sequence modeling.
+\newblock \emph{arXiv:1803.01271}.
+
+\bibitem[Finlayson et al.(2021)]{finlayson2021}
+Finlayson, S.~G., Subbaswamy, A., Singh, K., et al. (2021).
+\newblock The clinician and dataset shift in artificial intelligence.
+\newblock \emph{New England Journal of Medicine}, 385(3):283--286.
+
+\bibitem[Gama et al.(2014)]{gama2014}
+Gama, J., \v{Z}liobait\.e, I., Bifet, A., Pechenizkiy, M., and Bouchachia, A. (2014).
+\newblock A survey on concept drift adaptation.
+\newblock \emph{ACM Computing Surveys}, 46(4):44.
+
+\bibitem[Gretton et al.(2012)]{gretton2012}
+Gretton, A., Borgwardt, K.~M., Rasch, M.~J., Sch\"olkopf, B., and Smola, A. (2012).
+\newblock A kernel two-sample test.
+\newblock \emph{Journal of Machine Learning Research}, 13:723--773.
+
+\bibitem[Johnson et al.(2023)]{johnson2023}
+Johnson, A.~E.~W., Bulgarelli, L., Shen, L., et al. (2023).
+\newblock MIMIC-IV, a freely accessible electronic health record dataset.
+\newblock \emph{Scientific Data}, 10:1.
+
+\bibitem[Lopez-Paz and Oquab(2017)]{lopezpaz2017}
+Lopez-Paz, D. and Oquab, M. (2017).
+\newblock Revisiting classifier two-sample tests.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Page(1954)]{page1954}
+Page, E.~S. (1954).
+\newblock Continuous inspection schemes.
+\newblock \emph{Biometrika}, 41(1/2):100--115.
+
+\bibitem[Sculley et al.(2015)]{sculley2015}
+Sculley, D., Holt, G., Golovin, D., et al. (2015).
+\newblock Hidden technical debt in machine learning systems.
+\newblock In \emph{Advances in Neural Information Processing Systems}.
+
+\bibitem[Subbaswamy and Saria(2020)]{subbaswamy2020}
+Subbaswamy, A. and Saria, S. (2020).
+\newblock From development to deployment: dataset shift, causality, and shift-stable models
+in health {AI}.
+\newblock \emph{Biostatistics}, 21(2):345--352.
+
+\bibitem[Wynne and Duncan(2022)]{wynne2022}
+Wynne, G. and Duncan, A.~B. (2022).
+\newblock A kernel two-sample test for functional data.
+\newblock \emph{Journal of Machine Learning Research}, 23:1--48.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,1113 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Detecting drift is not detecting harm},
+            pdfsubject={Two-modality evaluation of clinical drift monitors}}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=3pt}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.12}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.78}
+
+\newcommand{\mmd}{\mathrm{MMD}}
+\newcommand{\auroc}{\mathrm{AUROC}}
+\newcommand{\auprc}{\mathrm{AUPRC}}
+\newcommand{\secref}[1]{\S\ref{#1}}
+
+\title{\bfseries Detecting drift is not detecting harm:\\
+evidence from chest radiography and sepsis prediction}
+\author{Ma Jianbo\\[6pt]
+\small Department of Statistics and Finance, School of Management,\\
+University of Science and Technology of China, 96 Jinzhai Road,\\
+Hefei 230026, Anhui, China}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent\textbf{Background.} Clinical prediction models are monitored after deployment on the
+assumption that a detected change in the input or the output distribution warns of degrading
+performance. The assumption is rarely tested directly, because the same statistic defines the
+shift and certifies the alarm.
+
+\noindent\textbf{Objective.} To determine whether a drift statistic identifies model harm, and
+what the mapping from one to the other depends on that the monitor cannot see.
+
+\noindent\textbf{Methods.} Two real-data arms. In chest radiography (NIH ChestX-ray14,
+8{,}000/3{,}000/3{,}000 images; CheXpert as an external site) a frozen ResNet-18 was monitored
+under a dialable ten-level acquisition transform, a label-prior shift and a cross-site shift.
+In sepsis (MIMIC-IV, 8{,}000 patients, 568{,}767 hourly rows) a frozen temporal convolutional
+network was monitored across three calendar eras and under twenty re-scored perturbations.
+Monitors were kernel two-sample tests on a static summary, the full trajectory, the penultimate
+representation or the risk trajectory, with patient-level permutation and CUSUM thresholds
+calibrated on a disjoint shadow stream.
+
+\noindent\textbf{Results.} Both arms separate detection from harm. The most distant acquisition
+shift, 24 times further than the cross-site shift, cost 0.009 AUROC; the cross-site shift cost
+0.128 (95\% CI 0.094 to 0.193). In sepsis two shifts of almost identical distance (0.0297 and
+0.0333) differed in harm by a factor of 288. Every shift costing more than 0.005 AUROC was
+detected with probability 1.00, while shifts costing nothing were detected anywhere from 0\% to
+100\% depending on family. The mapping depended on four unobserved arguments: which shift moved
+(input channel 82\% versus output 29\% on acquisition); which sample is inferred (per-hour
+permutation gave a 100\% false-alarm rate against 5\% per patient); how much was pooled (100\%
+pooled versus 8--14\% prospective); and which metric defines harm (a six-hour charting delay
+moved AUROC by $-0.021$, CI $-0.063$ to $+0.023$, while AUPRC fell by $-0.163$, CI $-0.198$ to
+$-0.117$).
+
+\noindent\textbf{Conclusions.} A drift statistic measures the population, not the model.
+Monitoring reports should state the shift family, the inferential unit, the aggregation and the
+metric, and should not translate a distance into an expectation of harm.
+\end{abstract}
+
+\noindent\textbf{Keywords:} distribution shift; model monitoring; kernel two-sample test;
+MIMIC-IV; chest radiography; sequential analysis; evaluation methodology
+
+\section*{Highlights}
+\begin{itemize}
+\item A drift alarm is a diagnostic test for model harm, and its specificity is untested.
+\item Two modalities: a dialled acquisition shift and real temporal drift with clustering.
+\item Distance ranked harm the wrong way round in both arms; detection saturated at 1.00.
+\item Four unobserved arguments decide the verdict: family, unit, aggregation, metric.
+\item We give a five-decision instrument and a reporting contract for drift monitors.
+\end{itemize}
+
+\section{Introduction}
+
+Clinical prediction models are no longer research artefacts. Sepsis alerts, deterioration
+scores and imaging triage tools run continuously inside hospital information systems, and
+their outputs reach clinicians at the bedside \citep{kelly2019,wiens2019}. A deployed model,
+however, is a fixed function applied to a population that does not hold still. Guidelines
+change, coding practice changes, equipment is replaced, and the case mix shifts with referral
+patterns and with whatever the previous year did to the hospital's capacity. The result is
+well documented: performance decays silently, months before anyone notices, and the decay is
+often largest where the model matters most \citep{vela2022,dong2023,rahmani2023}.
+
+Monitoring is the standard mitigation. In practice it takes three forms. The simplest watches
+summary statistics of the inputs --- means, missingness rates, or a distance between the
+reference and the incoming batch --- and alarms when they move. A second watches the model's
+own outputs: the distribution of predicted probabilities, or the rate of positive alerts
+\citep{feng2022,guan2025}. A third, available only where labels arrive, watches realised
+performance \citep{schuessler2025}. Countless deployments run a variant of the first, because
+it needs no labels and no access to the model's internals.
+
+\subsection{The assumption that has not been tested}
+
+All three forms share a premise: that a monitor stands in for the measurement nobody can take
+continuously --- the model's performance on labelled data --- because labels arrive late,
+rarely, or never. The premise is that a monitor statistic $D$ carries information about model
+harm $H$.
+
+It has not been tested in the way premises are usually tested. The validation protocol in the
+drift literature is remarkably uniform: construct a shift, show that the statistic detects it,
+declare the monitor useful. The construction defines the target, so the test is circular. What
+is never estimated is the quantity a deployment needs: given that the monitor fired, how
+likely is it that the model has got worse? Nor is the complementary quantity usually
+reported: on a stream where the model has \emph{not} changed, how often does the monitor fire
+anyway?
+
+The two omissions are not symmetric, and the second is the more damaging. A monitor with high
+sensitivity and poor specificity is a monitor whose alarms carry little information, because
+the positive predictive value of an alarm depends on how often benign shifts occur --- and
+benign shifts are not rare. Clinical data move constantly for reasons that have nothing to do
+with model validity.
+
+\subsection{What this paper does}
+
+We measure both quantities directly, on two real modalities, by computing the monitor and the
+model's realised performance on the same data.
+
+The argument is that the mapping from $D$ to $H$ is not a function of $D$ alone. It also
+depends on four arguments that the monitor never observes: \emph{which shift moved, which
+sample is being inferred over, how much data was pooled into the comparison, and which metric
+defines harm}. We call these the four hidden arguments (Figure~\ref{fig:concept}). Each is
+demonstrated on real data, and each is demonstrated twice, in a controlled arm where the shift
+can be dialled and in an observational arm where the drift is whatever the decade did.
+
+The claim is existential rather than universal. To show that a proxy is invalid it is enough
+to exhibit a case where the mapping fails, and we exhibit four. We do not claim that drift
+monitoring is useless, nor that a better statistic would repair it. We claim that the
+inferential step from a distance to a verdict is not supported, and we supply the instrument
+and the reporting contract that would make the step testable.
+
+\subsection{Contributions}
+\begin{itemize}
+\item A statement of the monitoring assumption in a form that can be refuted, and the four
+  arguments it silently depends on (\autoref{sec:assumption}, \autoref{fig:concept}).
+\item A measurement instrument that makes the assumption testable on clinical time series, in
+  which each of five design decisions is fixed not by preference but by a demonstrated failure
+  mode of the naive alternative (\autoref{sec:instrument}, \autoref{fig:instrument}).
+\item Two real-data arms that stress different parts of the problem: a controlled arm in chest
+  radiography where the shift can be dialled, and an observational arm in sepsis prediction
+  where the drift is real, longitudinal and clustered (\autoref{sec:arms}).
+\item Evidence that distance does not identify harm in either modality
+  (\autoref{sec:harm}, \autoref{fig:harm}), that detection saturates
+  (\autoref{fig:saturate}), and that each of the four arguments moves the mapping
+  (\autoref{sec:four}).
+\item A reporting contract for drift monitors, and a demonstration that the contract is
+  necessary rather than pedantic (\autoref{sec:implications}).
+\end{itemize}
+
+\section{Background and related work}
+
+\subsection{Why deployed models degrade}
+
+Distribution shift is usually partitioned by which distribution changes
+\citep{quinonero2009,moreno2012}. \emph{Covariate shift} changes $P(X)$ while leaving
+$P(Y \mid X)$ alone; \emph{label shift} changes $P(Y)$ while leaving $P(X \mid Y)$ alone; and
+\emph{concept drift} changes the conditional itself \citep{gama2014,lipton2018}. The partition
+matters because the three have different remedies --- reweighting, prior correction, or
+retraining --- and because they have different consequences for a monitor. A label shift moves
+the output distribution without touching the inputs at all, which is precisely the case an
+input-only monitor cannot see.
+
+In clinical systems all three occur, and they are rarely clean. A change in sepsis coding
+criteria alters both prevalence and the relationship between charted physiology and the label.
+A change of imaging vendor alters the pixel distribution in ways that may or may not matter to
+the model. A change in admission policy alters the case mix, and therefore the operating point,
+without changing the model's discriminative ability at all
+\citep{finlayson2021,subbaswamy2020}. The clinical literature on this is now substantial
+\citep{dong2023,rahmani2023}, and it is consistent on one point: the shifts that are easiest to
+detect are not the ones that do the most damage.
+
+\subsection{What can be monitored}
+
+Four objects are available to a monitor, ordered by how much of the model they expose. The
+first is an aggregate of the inputs --- means, ranges, missingness, or a distance between batch
+summaries. It is cheap, interpretable, and blind to everything except marginals. The second is
+the full input object: an image, or a patient's trajectory. It sees joint structure and
+temporal shape, at the cost of a harder null. The third is the model's internal
+representation, which is rarely used in practice and which, as we show, is often the least
+sensitive of the four. The fourth is the model's output --- its scores, or its alerts
+\citep{feng2022,guan2025}. Output monitors are attractive because they need no model access
+beyond the score, and they are the only object that reacts to label shift.
+
+A fifth object exists but is not a monitor in the same sense: realised performance, available
+whenever labels arrive with a delay. Recent work formalises local validation on temporally
+stamped data \citep{schuessler2025}. The question this paper asks is what the other four are
+worth in its absence.
+
+\subsection{The statistical instruments}
+
+Two families are used, and they are complementary.
+
+\emph{Process control.} Shewhart charts \citep{shewhart1931} and the cumulative sum
+\citep{page1954} are the classical tools for detecting a change in a stream
+\citep{montgomery2009,hawkins1998}. Their appeal in this setting is that they answer ``when''
+rather than ``whether'', and that their false-alarm behaviour is characterised by a
+run-length distribution rather than a per-test level. The distribution of the CUSUM statistic
+under the null is not Gaussian, and the analytic approximations in the quality-control
+literature \citep{huang2016} are derived under assumptions that a kernel statistic on
+patient trajectories does not satisfy. This is not a technicality: \autoref{sec:instrument}
+shows that the obvious analytic threshold produces a 40--48\% false-alarm rate over ten
+windows where 5\% was intended.
+
+\emph{Two-sample tests.} The maximum mean discrepancy \citep{gretton2012}, viewed as a kernel
+mean embedding distance \citep{muandet2017}, is the default choice when the monitor must be a
+genuine test: it is consistent against any alternative, has a closed-form unbiased estimator,
+and admits an exact permutation null. Classifier two-sample tests \citep{lopezpaz2017} trade
+the kernel for a discriminative model and are often more powerful in high dimensions, but
+their null requires sample splitting and their output is an accuracy. Interpretable variants
+localise the difference to individual features \citep{jitkrittum2016}, which is the capability
+a clinician actually needs and which we adopt for the sepsis arm. For observations that are
+functions rather than vectors, characteristic kernels on function spaces and the associated
+consistency results are established \citep{wynne2020}; our contribution is not the test but
+its deployment as a monitoring primitive with an unequal-length convention and a patient-level
+null.
+
+\emph{Anomaly detection.} A label-free alternative treats monitoring as outlier detection
+\citep{chandola2009}: a boundary is learned on the reference data and new points are scored by
+their distance from it, as in the support vector data description \citep{scholkopf2000}. These
+methods answer a different question --- is this point unusual relative to a learned boundary ---
+and they inherit the identification problem of \autoref{sec:assumption}, because an unusual
+batch need not be a harmful one.
+
+\subsection{Monitoring in clinical practice}
+
+Deployment frameworks exist and are increasingly formal. Sculley et al.\ named the
+accumulating hidden costs of production machine learning \citep{sculley2015}, and readiness
+rubrics now include monitoring as a first-class concern \citep{breck2017}. In healthcare,
+quality-improvement framings argue for continual monitoring and updating
+\citep{feng2022,guan2025}, and specific instruments have been proposed for radiological data
+using process control \citep{zamzmi2025} and for local validation on delayed labels
+\citep{schuessler2025}. What these frameworks share is a gap between the monitor and the
+decision: they specify what to compute and when to alarm, and leave the interpretation of an
+alarm to the reader. That interpretation is the subject of this paper.
+
+\subsection{Metrics under shift}
+
+The right-hand side of the monitoring assumption --- harm --- is itself a choice, and the
+choice is not neutral. AUROC is invariant to any monotone transformation of the scores, which
+makes it blind to calibration-in-the-large; AUPRC is not, and it inherits prevalence, so it
+moves when the population changes even if the model does not \citep{saito2015,davis2006}.
+Calibration is the property most often lost in deployment and least often monitored
+\citep{vancalster2019,guo2017}, and decision-curve analysis is the standard way to translate a
+metric into a clinical consequence \citep{vickers2006}. Section~\ref{sec:metric} shows that
+these are not academic distinctions: for one shift in our sepsis arm, AUROC says the model is
+unchanged and AUPRC says half its precision is gone.
+
+\section{The monitoring assumption}
+\label{sec:assumption}
+
+\subsection{The assumption, stated}
+
+Write $D\in\mathbb{R}_{\ge0}$ for a monitor statistic comparing a reference sample to a
+monitoring sample, and $H\in\mathbb{R}$ for the change in a performance metric measured on the
+same data. A monitoring report that says ``drift detected, performance at risk'' asserts, at
+minimum, that $H$ is a monotone function of $D$ --- or, more weakly, that $D$ ranks $H$.
+
+\subsection{What would refute it}
+
+The assumption fails if any of the following holds. \emph{(i) Non-identification}: two shifts
+with the same $D$ have very different $H$, or their order is inverted. \emph{(ii) Family
+dependence}: the map differs systematically between kinds of shift, so a threshold calibrated
+on one family is wrong on another. \emph{(iii) Analysis dependence}: the map depends on how
+the comparison was set up --- the unit of inference, or the amount of data pooled.
+\emph{(iv) Criterion ambiguity}: $H$ is not well defined, because the same shift is harmful
+under one metric and harmless under another.
+
+Items (i)--(iv) are exactly the four hidden arguments of \autoref{fig:concept}. Refuting (iv)
+is the most damaging, because it attacks the right-hand side of the map: if ``worse'' is not
+defined, no proxy can be validated.
+
+\subsection{Why this framing matters for practice}
+
+A monitor used as a proxy is a diagnostic test for model degradation. Diagnostic tests are
+evaluated by sensitivity, specificity, and the positive predictive value at the deployment
+prevalence. The drift literature reports, in effect, the sensitivity on a hand-picked case
+mix, and almost never the specificity on genuinely benign shifts. \autoref{sec:harm} supplies
+both.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{../results/figures/figc_concept.pdf}
+\caption{The monitoring assumption and its four hidden arguments. A monitoring report treats
+the statistic $D$ as a proxy for harm $H$. The mapping is in fact a function of four further
+arguments that the monitor does not observe.}
+\label{fig:concept}
+\end{figure}
+
+\section{A measurement instrument}
+\label{sec:instrument}
+
+The claim of \autoref{sec:assumption} can only be tested if $D$ and $H$ are measured on the
+same data, if the null distribution of $D$ is correct, and if the alarm threshold means what it
+says. Each of these is a place where the obvious implementation is wrong.
+\autoref{fig:instrument} lists the five decisions; this section gives the construction and the
+reason for each.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{../results/figures/figc_instrument.pdf}
+\caption{The instrument. Five design decisions, the naive default at each, and what the
+default breaks. Each failure mode was observed in our own runs, not hypothesised.}
+\label{fig:instrument}
+\end{figure}
+
+\subsection{The workflow}
+
+A monitoring run has four ingredients. A \emph{reference set} $\mathcal{R}$ of $n_0$ patients
+drawn from a period in which the model was known to be acceptable. A \emph{stream} of incoming
+patients, grouped into consecutive \emph{batches} $\mathcal{B}_1,\mathcal{B}_2,\dots$ of size
+$m$ --- in a deployment, whatever volume arrives between two looks. A \emph{statistic}
+$T_b=D(\mathcal{R},\mathcal{B}_b)$ measuring how far batch $b$ has moved. And a
+\emph{decision rule} mapping the sequence $T_1,T_2,\dots$ to an alarm.
+
+The statistic is computed fresh for each batch against the same reference set; the reference
+does not drift with the stream. This is what a deployment does --- a frozen baseline is the only
+thing available without labels --- and it is also what makes the null tractable, because the
+reference half of every comparison is fixed.
+
+Two regimes are reported throughout. A \emph{one-shot} regime compares two samples of equal
+size and reports a $p$-value; this is the regime in which the drift literature usually
+evaluates monitors, and it is what a retrospective audit can compute. A \emph{sequential}
+regime sizes the alarm threshold so that the false-alarm rate is controlled per stream rather
+than per test; this is the regime a deployment operates in. Section~\ref{sec:pooled} shows that
+the two give detection rates an order of magnitude apart on the same drift, which is why both
+are reported.
+
+\subsection{The object}
+
+Patient $i$ is observed at hours $t_{i1}<\dots<t_{in_i}$ with values
+$Z_i(t_{ij})\in\mathbb{R}^{p}$, where $p=52$ in the sepsis arm. Stays are of unequal length, so
+we represent patient $i$ by the piecewise-linear interpolant
+$f_i:[0,T^*]\to\mathbb{R}^{p}$ of their observations, with $T^*=24$ hours and the endpoints
+held constant outside the observed range.
+
+Two patients are compared in the weighted Hilbert space $L^2_w([0,T^*])$ with inner product
+$\langle h,g\rangle_w=\int_0^{T^*}w(t)\,\langle h(t),g(t)\rangle\,dt$ and weight
+
+\begin{equation}
+w(t)\;\propto\;\mathrm{cov}(t)^{4},\qquad
+\mathrm{cov}(t)=\frac{1}{n}\sum_{i=1}^{n}\mathbf{1}\!\left\{t\le \max_j t_{ij}\right\},
+\label{eq:weights}
+\end{equation}
+
+where $\mathrm{cov}(t)$ is the fraction of patients still under observation at $t$.
+
+The weight is a correctness device rather than a smoothing one. Padding every trajectory to the
+longest observed stay makes the tail of the window a comparison between the few patients still
+admitted and the many who have been discharged, and the null of the padded data is not the null
+of the observed data. In a simulation in which the generating process is identical in both arms and only the
+observation window shortens, the alarm rate is monotone in the shortening: from 0.055 at equal
+lengths to 0.805 at a quarter of the length, against a nominal 0.05, with the weight applied it
+stays between 0.05 and 0.095 throughout, and a genuine covariate shift is still detected in every
+stream \citep{ma2025methods}. The fourth power concentrates the comparison on the part of the stay
+that most patients actually reach; Appendix~S2 reports sensitivity to the exponent.
+
+\subsection{The distance}
+
+With a characteristic kernel on $L^2_w$,
+\begin{equation}
+k(f,g)=\exp\!\left(-\frac{\lVert f-g\rVert^{2}_{L^2_w}}{2\sigma^{2}}\right),
+\label{eq:kernel}
+\end{equation}
+the maximum mean discrepancy $\mmd_k(P,Q)$ is a metric on distributions and the associated
+two-sample test is consistent against any alternative $P\ne Q$ \citep{gretton2012,muandet2017}.
+We estimate it with the unbiased $U$-statistic
+
+\begin{equation}
+\widehat{\mmd}^{\,2}
+=\frac{1}{n_1(n_1-1)}\sum_{i\ne j}k(f_i,f_j)
++\frac{1}{n_2(n_2-1)}\sum_{i\ne j}k(g_i,g_j)
+-\frac{2}{n_1n_2}\sum_{i,j}k(f_i,g_j),
+\label{eq:ustat}
+\end{equation}
+
+which is what a batch statistic $T_b$ is. The bandwidth $\sigma$ is the median heuristic computed
+once on the pooled cohort and then held fixed. This is not a convenience: re-estimating
+$\sigma$ inside the permutation loop makes the statistic a function of the labels and destroys
+the exactness of the test below.
+
+\subsection{The null}
+
+The null distribution of a one-shot test is obtained by permuting patients between the two
+cohorts. Because \autoref{eq:ustat} is computed on whole trajectories, a permutation moves whole
+patients, and the resulting test is exact for any $\alpha$ under exchangeability. The cost is
+$O(Bn^2)$ for $B$ permutations, which is negligible at our sample sizes because the kernel is
+evaluated once and every permutation is a quadratic form in the same Gram matrix.
+
+The unit of permutation is the patient, not the row. Clinical time series are clustered: a
+patient contributes hundreds of correlated hourly rows, and permuting rows treats the effective
+sample size as 60{,}000 when it is closer to 2{,}000. In the sepsis arm the row-level test
+rejected in \emph{every one of 40 draws} from a single distribution, against 5\% at the patient
+level (Table~S7). This is not a loss of power; it is a test of the wrong hypothesis.
+
+\subsection{The sequential device}
+\label{sec:cusum}
+
+Let $T_1,T_2,\dots$ be the batch statistics, with
+$T_b=D(\mathcal{R},\mathcal{B}_b)$ as in \autoref{eq:ustat}. The one-sided CUSUM
+\citep{page1954} with allowance $k>0$ and limit $h>0$ is the recursion
+
+\begin{equation}
+S_0=0,\qquad
+S_b=\max\{0,\;S_{b-1}+Z_b-k\},\qquad
+Z_b=\frac{T_b-\mu_0}{\sigma_0},
+\label{eq:cusum}
+\end{equation}
+
+and the monitor alarms at the first index $b$ for which $S_b>h$. The run length is
+$\tau=\inf\{b:S_b>h\}$, and the classical summary of a chart is its average run length under the
+null, $\mathrm{ARL}_0=\mathbb{E}_0[\tau]$.
+
+\paragraph{Two conventions for the error rate.} A limit is usually specified through the average
+run length, so the free parameter is the \emph{per-observation} tail probability: $\alpha=0.05$ means
+that in steady state $5\%$ of looks exceed the limit. What a deployment experiences is whether
+\emph{any} alarm occurs during a monitoring period of $B$ looks. The two are related by
+$1-(1-\alpha)^{B}$ only under independence and differ by a factor of order $B$: over ten windows
+$\alpha=0.05$ per look becomes a $40.1\%$ chance of at least one alarm, against a realised $48.2\%$
+on fresh null streams (Table~S4). We therefore specify the per-period rate directly and state $B$
+alongside it; for the $1\%$ operating point used in the imaging arm the corresponding per-look level
+is $0.001$. \citet{ma2025methods} develops the distinction and its consequences.
+
+\paragraph{Two ways to set the limit, and their agreement.} Given a null density for the
+standardised statistic, the exact stationary run-length distribution follows from the CUSUM
+integral equation; the classical solution is the recursion of Brook and Evans
+\citep{brookevans1972}, solved here with a kernel density estimate of the standardised shadow draws.
+The alternative is the bootstrap quantile of the CUSUM maximum over simulated streams,
+\autoref{eq:threshold} below.
+
+The two agree closely. At $k=0.5$ and a per-period target of $1\%$ ($\alpha=0.001$ per look), the
+integral-equation limit is $4.93$ for the input channel and $5.87$ for the output channel, while the
+bootstrap gives $4.87$ and $6.17$. Evaluated on $4{,}000$ fresh null streams the two rules produce
+false-alarm rates of $0.55\%$ and $0.62\%$ for the input channel and $0.92\%$ and $0.62\%$ for the
+output channel --- both within Monte-Carlo error of the nominal $1\%$ (Table~S4). Two procedures,
+one of which assumes independent increments and one of which inherits whatever dependence the shared
+reference induces, agreeing to this degree is also evidence that the serial dependence here is mild.
+
+We use the bootstrap in what follows, because it needs no density estimate and is a single code path
+for every channel and every arm. The integral-equation solution is the check on it; Appendix~S13 gives both procedures with the numerical settings needed to reproduce them.
+
+\paragraph{The calibration data must be disjoint from the reference.} Either route needs a null
+distribution, and the obvious source --- windows drawn from the reference split itself --- is biased.
+A window that lies inside the reference set is closer to it than an incoming batch is: in the imaging
+arm such windows have $34\%$ smaller $\mmd^2$ spread than windows drawn from a monitoring split, so
+$\sigma_0$ is underestimated and the limit is set too low. The asymmetry is sharper on the sepsis
+arm, where the spread is $39\%$ narrower and the 99th percentile of the inside null lies below the
+mean of the outside null \citep{ma2025methods}. In our first implementation the effect was
+catastrophic --- calibrating Phase-I windows from the reference set produced \emph{10 of 10} alarms
+on a drift-free stream. Both arms therefore calibrate on a separate shadow pool that is
+never used as reference.
+
+\paragraph{Calibration of the limit.} Draw $N$ independent shadow streams of length $B$, run
+\autoref{eq:cusum} on each using the estimates $(\hat\mu_0,\hat\sigma_0)$ obtained from the shadow
+data, and set
+
+\begin{equation}
+\hat h_{1-\alpha}=\text{the }(1-\alpha)\text{ empirical quantile of }
+\max_{1\le b\le B}S_b .
+\label{eq:threshold}
+\end{equation}
+
+Because the maximum is taken over the whole stream, \autoref{eq:threshold} controls the probability
+that the monitor alarms at any point in a stream of length $B$, which is the quantity a deployment
+budgets: a monitor that alarms once a quarter is tolerable, one that alarms once a batch is not. With
+$N=500$ streams the Monte Carlo error of the quantile is small relative to the sampling error of the
+null draws it is computed from --- the resampling reduces noise in the quantile, not in the
+underlying null.
+
+\paragraph{The allowance.} The allowance $k$ is the chart's only tuning parameter: it sets the
+magnitude of shift the chart accumulates, and $k=0.5$ in units of $\sigma_0$ is the classical choice
+for a shift of roughly one standard deviation. We do not tune it. Table~S5 reports alarm rates over
+$k\in\{0.25,0.5,1.0\}$ and the ordering of the channels does not change.
+
+\paragraph{What we report instead of an out-of-control ARL.} We control $\mathrm{ARL}_0$ by
+construction, but we do not report an out-of-control run length. Such an ARL is defined relative to
+a nominated alternative and a nominated shift magnitude, and our alternatives are not shifts of known
+size in a known direction --- they are acquisition transforms, label-prior changes, charting
+artefacts and a decade of clinical practice. Quoting one would invite exactly the false precision
+this paper argues against. We report the empirical distribution of the run length instead: the
+fraction of streams that alarm at all, and the median and 90th percentile of the delay $\tau$ among
+those that do (Table~S14).
+
+\subsection{Localisation}
+
+A distance says that something moved; it does not say what. We therefore run a step-down max-$T$
+procedure \citep{westfall1993} over the marginal tests --- one per variable, or one per hour band.
+At each step the surviving hypotheses are tested with the studentised statistic, the maximum is
+compared against its permutation distribution computed jointly, and the largest contributor is
+removed; the sequence continues until no hypothesis is significant. The family-wise error rate is
+controlled in the strong sense. The mechanics are given in Appendix~S2; the point here is that
+this is the one capability the distance alone does not provide, and it is what makes a monitor's
+output actionable --- in the sepsis arm it identified potassium and sodium as the only variables
+surviving correction for the 2017--19 drift (\autoref{sec:family}).
+
+\subsection{The procedure in full}
+
+The six decisions above compose into one monitoring run. For a deployment the sequence is:
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt,topsep=3pt]
+\item \textbf{Freeze a reference.} Draw $\mathcal{R}$, $n_0$ patients from a period in which the
+model was accepted, and hold it fixed for the life of the monitor.
+\item \textbf{Reserve a shadow.} Draw a disjoint shadow pool $\mathcal{S}$ from the same period.
+It is used once, to calibrate $\hat\mu_0,\hat\sigma_0$ and the limit; it is never a reference.
+\item \textbf{Batch the stream.} Collect incoming patients into batches $\mathcal{B}_b$ of a fixed
+size $m$, one batch per monitoring look.
+\item \textbf{Compute the distance.} Form the kernel \autoref{eq:kernel} on $L^2_w$ and evaluate
+$T_b=\widehat{\mmd}^{\,2}(\mathcal{R},\mathcal{B}_b)$ by \autoref{eq:ustat}, with $\sigma$ fixed.
+For a one-shot audit, obtain a $p$-value by permuting patients as described in
+\autoref{sec:instrument}.
+\item \textbf{Standardise and accumulate.} Set $Z_b=(T_b-\hat\mu_0)/\hat\sigma_0$ with
+$(\hat\mu_0,\hat\sigma_0)$ estimated on $\mathcal{S}$, and update $S_b=\max\{0,S_{b-1}+Z_b-k\}$.
+\item \textbf{Alarm and localise.} Alarm when $S_b>\hat h_{1-\alpha}$, with $\hat h$ from
+\autoref{eq:threshold}; if the run is retrospective, follow the alarm with the step-down max-$T$
+procedure to name the variables and hours that moved.
+\end{enumerate}
+
+Steps 1--2 are where most implementations go wrong, for reasons that are invisible until they are
+measured: a reference reused as its own calibration set sets the limit too low, and a
+patient-hour treated as an independent sample makes the test reject almost surely. Both failure
+modes are quantified in \autoref{sec:pooled} and \autoref{sec:sample}.
+
+\section{Two arms}
+\label{sec:arms}
+
+The two datasets are not two examples of the same experiment. They supply different leverage,
+and neither alone supports the claim of \autoref{sec:assumption} (\autoref{tab:arms}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The two arms and what each is for.}
+\label{tab:arms}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{5.3cm}@{}}
+\toprule
+ & chest radiography & sepsis prediction \\
+\midrule
+Data & NIH ChestX-ray14, 8{,}000 / 3{,}000 / 3{,}000 images; CheXpert 6{,}000 & MIMIC-IV, 8{,}000 patients, 568{,}767 hourly rows \\
+Model & frozen ImageNet ResNet-18, macro AUROC 0.706 & frozen TCN, 541{,}569 parameters, AUROC 0.844 \\
+Drift & dialled: ten-level gamma transform, label prior, cross-site & observed: three calendar eras, plus twenty injected perturbations \\
+Controllability & high --- the dose--response curve can be measured & low --- the drift is whatever the decade did \\
+Monitored object & a static vector (one image) & a ragged function (one stay) \\
+Inferential unit & one image = one patient & one patient = many hours \\
+Unique leverage & controls the shift, so it can show non-monotonicity & clustering, aggregation, metric choice \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The controlled arm answers: \emph{if the shift could be dialled, would the mapping be
+monotone?} The observational arm answers: \emph{in a deployment, is the mapping usable?} Both
+answers are needed, and they are not the same answer.
+
+\paragraph{Chest radiography.} Images from NIH ChestX-ray14 \citep{wang2017}, split by patient into 8{,}000
+training, 3{,}000 reference and 3{,}000 monitoring images, with CheXpert \citep{irvin2019} as an external site.
+The monitor watches either a frozen image embedding (the input channel) or the model's own
+predicted probabilities (the output channel). The acquisition shift is a gamma transform
+applied to the monitoring stream, which can be dialled continuously and is physically
+meaningful (window width and level). A label-prior shift reweights the case mix exactly,
+without touching a single pixel.
+
+\paragraph{Sepsis.} MIMIC-IV \citep{johnson2023}, 8{,}000 patients, 52 dynamic variables, 37 static fields. The
+model is a variable-length causal temporal convolutional network \citep{bai2018} trained on 2008--2013 and
+applied unchanged to 2014--2016, 2017--2019 and 2020--2022. The outcome is an hourly label
+marking whether the recorded sepsis onset falls within the next six hours, with onset taken as
+the SOFA-based time carried in the dataset, following the Sepsis-3 definition \citep{singer2016}.
+The monitor watches one of four
+objects: a static summary of the first day, the full 52-variable trajectory, the model's 128-d
+penultimate representation, or the scalar risk trajectory. Because the drift cannot be
+dialled, we also inject twenty perturbations and re-score the perturbed inputs through the
+frozen network, so that harm is measured on the same patients.
+
+\section{Distance does not identify harm}
+\label{sec:harm}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{../results/figures/figc_harm.pdf}
+\caption{Monitor distance against model harm, both arms. Left: the acquisition ladder and the
+cross-site shift. Right: injected shifts in sepsis. In both panels the vertical axis is the
+change in discrimination and the horizontal axis is the monitor statistic. Neither panel shows
+a usable relation.}
+\label{fig:harm}
+\end{figure}
+
+\subsection{The controlled arm: 24 times the distance, a tenth of the harm}
+
+Sweeping the acquisition transform over a 300-fold range of monitor distance leaves macro AUROC
+essentially unchanged (\autoref{fig:harm}, left). No level's patient-level bootstrap interval
+excludes zero. The most extreme under-exposure, gamma 0.40, sits at $\mmd^2=0.097$ and costs
+0.009 AUROC (95\% CI $-0.021$ to $+0.005$).
+
+The cross-site shift --- the same probe applied to CheXpert --- sits at $\mmd^2=0.0041$, \emph{a
+twenty-fourth of that distance}, and costs an order of magnitude more: 0.128 AUROC, paired
+patient-level bootstrap 95\% CI 0.094 to 0.193 (Table~S3).
+
+Four realistic pipeline degradations confirm the same thing from the opposite end. Gaussian
+noise moves the monitor to $\mmd^2=0.370$, \emph{ninety times} the cross-site distance, and
+costs 0.067 AUROC --- half of what the cross-site shift costs at a ninety-sixth of the
+distance. Blur, JPEG compression and down-sampling behave the same way: 0.146--0.203 in
+distance, 0.010--0.020 in harm. Ordered by distance, these shifts rank almost exactly
+backwards.
+
+\subsection{The observational arm: same distance, 288-fold difference in harm}
+
+In sepsis the same inversion appears without any dataset change. Temperature in Fahrenheit
+wipes out 84\% of the temperature values and moves the monitor to $\mmd^2=0.0297$; it costs
+0.0004 AUROC. Charting GCS as the default value for every admission moves the monitor to
+0.0333 --- almost identical --- and costs 0.115 AUROC. Two shifts 11\% apart in distance differ
+by a factor of 288 in harm.
+
+A third comparison runs the other way: losing the entire laboratory block moves the monitor to
+0.150, four and a half times further than the GCS shift, and costs 0.015 AUROC, eight times
+less.
+
+\subsection{Detection saturates}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{../results/figures/figc_saturate.pdf}
+\caption{Detection rate within strata of realised harm, both arms pooled. Each point is one
+(shift, channel) observation. Every shift that cost more than 0.005 AUROC was detected with
+probability 1.00. Below that threshold detection ranges from 0\% to 100\% depending on the
+shift family, not on the size of the harm.}
+\label{fig:saturate}
+\end{figure}
+
+Pooling both arms, every shift whose realised harm exceeded 0.005 AUROC was detected with
+probability 1.00 (\autoref{fig:saturate}). The monitor is therefore not merely coarse: within
+the harmful range it carries no information at all about how harmful a shift is. Detection
+answers ``did something move''; it does not answer ``how much''.
+
+\section{Four arguments the mapping depends on}
+\label{sec:four}
+
+\subsection{Which shift moved}
+\label{sec:family}
+
+Two shifts can be equidistant and mean different things because they move different parts of
+the model.
+
+In the imaging arm the two channels are complementary, and the pattern reverses between
+families. On a mild acquisition shift the input channel detects 82\% of replications against
+29\% for the output channel; on a label-prior shift the output channel detects 100\% against
+69\%. A monitor that watches the images is blind to a change in who is being imaged, and a
+monitor that watches the scores is blind to a change in how the images were acquired.
+
+In the sepsis arm, dropping every laboratory channel moves the trajectory monitor four and a
+half times further than the GCS artefact, and costs eight times less AUROC. The two shifts are
+both ``the inputs changed''; they are not the same event.
+
+A distance threshold calibrated on one family therefore does not transfer to another. The
+imaging arm shows this most sharply: the cross-site shift is 24 times smaller than the worst
+gamma level and ten times more harmful.
+
+\subsection{Which sample is inferred over}
+\label{sec:sample}
+
+This argument is only visible in the arm that has clustering.
+
+We drew 40 random subject-level splits of the sepsis control era. Both halves come from the
+same distribution, so any rejection is a false alarm. Permuting patients gives 0.05; permuting
+admissions gives 0.07; treating each patient-hour as an independent sample gives
+\textbf{1.00} --- the test rejected in every run.
+
+The failure is not a loss of power. It is an inversion: the row-level test is not testing the
+hypothesis it claims to test, because 60{,}000 rows carry about 2{,}000 effective observations.
+A monitor built this way alarms continuously on a model that has not changed at all.
+
+The unit of inference belongs in the reporting contract, not in a methods paragraph. In
+cohorts with frequent readmission, admission-level permutation inherits the same problem; only
+the patient is safe.
+
+\subsection{How much was pooled}
+\label{sec:pooled}
+
+The same drift, measured on the same data, yields a detection rate that depends on how much
+data one comparison aggregates.
+
+In sepsis, the natural 2017--19 drift is detected with probability 1.00 by a pooled
+800-versus-800 test. Monitored prospectively as a CUSUM over 100-admission batches --- the
+regime a deployment actually operates in --- the same drift is caught in 8--14\% of streams
+within seven batches, at a nominal 5\% per-stream false-alarm rate (Table~S14). Nothing about
+the statistic changed; only the amount of data in one look.
+
+The imaging arm shows the same dependence with a clean dose: at 1{,}500 monitoring images the
+input channel detects 93\% of mild acquisition shifts; at 450 images, 33\%.
+
+A reported detection rate is therefore not a property of the monitor. It is a property of the
+monitor, the sample size and the aggregation window, and quoting it without those is
+uninterpretable.
+
+\subsection{Which metric defines harm}
+\label{sec:metric}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{../results/figures/figc_metric.pdf}
+\caption{The same shift under two metrics. Each point is one shift, placed by its change in
+AUROC and in AUPRC. The dashed line is agreement. Points far from it are shifts whose verdict
+depends on the metric. The imaging series sits exactly on the vertical axis: AUROC is unchanged
+by construction under a pure prevalence shift.}
+\label{fig:metric}
+\end{figure}
+
+The right-hand side of the monitoring assumption --- ``harm'' --- is itself a choice, and the
+choice can reverse the verdict (\autoref{fig:metric}).
+
+In the imaging arm a label-prior shift leaves AUROC \emph{exactly} unchanged, by construction,
+while AUPRC rises from 0.385 to 0.727 and PPV at the operating point rises from 0.089 to 0.414.
+The model has not changed at all; the same ranking is worth much more or much less depending on
+who walks through the door.
+
+In the sepsis arm the disagreement runs the other way, and at constant prevalence. A six-hour
+charting delay moves AUROC by $-0.021$ (95\% CI $-0.063$ to $+0.023$), an interval containing
+zero, while AUPRC falls by $-0.163$ (95\% CI $-0.198$ to $-0.117$) on the same admissions, with
+the same labels and the same scores. The delay compresses the score distribution downward; the
+global ranking survives and the precision--recall trade-off near the operating point does not.
+
+Both numbers are correct. AUROC asks whether the model can rank at all; AUPRC asks how it
+behaves where a 3.7\%-prevalence deployment operates. A monitoring report that quotes one
+number has already decided whether the alarm matters, usually without saying so.
+
+``The model is fine'' is therefore not a statement that a single rank statistic can support. Any
+drift report should carry AUROC and AUPRC, state the prevalence, and say whether prevalence
+moved.
+
+\subsection{Summary}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{The four hidden arguments and the evidence for each.}
+\label{tab:four}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Argument & Claim & Chest radiography & Sepsis \\
+\midrule
+Which shift moved & equidistant shifts mean different things & input 82\% vs.\ output 29\% on acquisition; 69\% vs.\ 100\% on label prior & labs missing $\mmd^2$ 0.150 / $-0.015$ vs.\ GCS 0.033 / $-0.115$ \\
+Which sample & the unit decides validity & not applicable (one image = one patient) & row-level permutation: 100\% false alarms; patient-level: 5\% \\
+How much was pooled & detection rate is a property of the aggregation & 93\% at 1{,}500 images vs.\ 33\% at 450 & 100\% pooled vs.\ 8--14\% prospective at 100 per batch \\
+Which metric & the verdict depends on the outcome measure & AUROC flat, AUPRC 0.385\,$\to$\,0.727, PPV 0.089\,$\to$\,0.414 & AUROC $-0.021$ (n.s.) vs.\ AUPRC $-0.163$ at constant prevalence \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Implications for monitoring practice}
+\label{sec:implications}
+
+\emph{A monitoring report should state five things.} The statistic and the object it was
+computed on; the shift family it is sensitive to; the inferential unit; the sample size and the
+aggregation window; and the performance metric with its prevalence. Four of these are the
+hidden arguments; the fifth is the statistic itself.
+
+\emph{A monitor should not be described as a proxy.} It measures the population. The honest
+claim is ``the population the model sees has moved in this direction, in these variables, at
+this hour'', which is a hypothesis generator, not a verdict.
+
+\emph{The loop must be closed by measurement.} When a monitor fires, the next step is to
+measure the model on the new batch, not to extrapolate from the distance. If labels are not
+available, the monitor's output should be used to prioritise which batches get labelled.
+
+\emph{Three checks that need no labels.} In practice a monitor fires and someone has to decide
+what happens next, usually within a day and without new outcomes. Three summaries of the batch
+settle most of the ambiguity. First, whether the length distribution moved, which a summary
+computed on padded rows will report as a covariate change and a coverage-weighted one will not.
+Second, whether the movement is concentrated in a few variables or spread across all of them:
+a handful of variables moving is a measurement change, and the max-$T$ procedure names them,
+whereas everything moving at once is usually a change in case mix. Third, whether the score
+distribution moved as much as the inputs. Inputs moving with a stationary score distribution is
+a change the model has absorbed; scores moving with stationary inputs is the model responding to
+something. None of the three is a verdict. Their purpose is to decide which batch to label first.
+
+\emph{Localisation is the under-used capability.} A distance tells you that something moved.
+The max-$T$ procedure tells you which variable and which hour, and in the sepsis arm it
+identified potassium and sodium as the only variables surviving family-wise correction for the
+2017--19 drift. That is actionable in a way a scalar is not.
+
+\emph{What would change our conclusion.} A shift family in which distance and harm are tightly
+coupled across families, or a metric that is invariant to calibration-in-the-large and to
+prevalence while still reflecting deployment value. We know of neither.
+
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{Two sites, two models, two outcomes.} We claim existence, not generality. Each of
+  the four arguments is demonstrated on real data, but the base rates we report are properties
+  of these cohorts.
+\item \textbf{No clinical outcomes.} We measure discrimination, not decisions or patients. A
+  decision-curve analysis on both arms is the natural next step and is not attempted here.
+\item \textbf{The imaging arm uses one frozen backbone for the ladder.} A second, stronger
+  CXR-pretrained arm agrees in sign but not in magnitude ($-0.028$ versus $+0.001$ at gamma
+  0.70), so the size of the acquisition effect depends on the model. This is itself further
+  evidence that the map is not a function of the distance alone.
+\item \textbf{The sepsis natural drift is confounded.} Prevalence falls by half between eras, so
+  AUROC and AUPRC changes mix case-mix with degradation. We decompose AUPRC but not AUROC.
+\item \textbf{The sequential evaluation is synthetic in its timing.} MIMIC dates are shifted per
+  subject, so the change point is imposed rather than observed. Detection delays are statements
+  about the accrual of evidence, not about calendar months.
+\item \textbf{The cross-site harm has two estimates.} A paired patient-level bootstrap gives
+  $-0.128$ (95\% CI $-0.193$ to $-0.094$); the raw difference of macro AUROCs is $-0.161$, and
+  roughly half of it survives a correction for CheXpert's uncertain labels. We report the
+  paired estimate as primary and note the raw difference.
+\item \textbf{Scores are uncalibrated in the sepsis arm}, by the model authors' design.
+  Calibration drift is therefore out of scope, with the partial exception of
+  \autoref{sec:metric}.
+\end{itemize}
+
+\section{Conclusion}
+
+Drift monitoring rests on an assumption that has been validated circularly: producers of shifts
+certify the detectors of shifts. Tested against the model's measured performance on the same
+data, in a controlled modality and an observational one, the assumption fails --- along four
+axes, each of which is invisible to the monitor and each of which changes the conclusion.
+
+This is not an argument against monitoring. A model whose inputs have moved is a model about
+which something is known, and knowing which variables moved and when is useful. It is an
+argument against the specific inferential step from a distance to a verdict, and for a reporting
+contract that makes the four hidden arguments explicit.
+
+\section*{Data and code availability}
+
+The sepsis arm, including every script that produces its tables and figures, is provided as
+supplementary material. The imaging arm is archived with its own code. No data were
+hand-transcribed between the two: the combined tables are built by a script that parses each
+arm's own result files.
+
+\bibliographystyle{unsrtnat}
+
+\section*{Data availability}
+
+The MIMIC-IV extract analysed here cannot be redistributed. It is available to credentialed users
+through PhysioNet under its data use agreement. The code that produces every number reported, the extraction queries and the aggregate result
+tables are archived at the repository named on the title page. The derived clinical extract and the
+frozen model cannot be redistributed: they are available from the author under the data use
+agreement that covers the source data.
+
+\section*{Ethics}
+
+Use of MIMIC-IV was approved by the institutional review boards of the Beth Israel Deaconess Medical
+Center and the Massachusetts Institute of Technology; the data are de-identified under the PhysioNet
+credentialed data use agreement. No further approval was required for this secondary analysis.
+
+\section*{Funding}
+
+[TO BE COMPLETED BY THE AUTHOR]
+
+\section*{Competing interests}
+
+The author declares no competing interests.
+
+\section*{Ethics}
+
+Both imaging cohorts are fully de-identified public research datasets. NIH ChestX-ray14 is released
+by the National Institutes of Health; CheXpert is released by Stanford University under its own
+research use agreement. No further approval was required.
+
+
+\begin{thebibliography}{99}
+\bibitem[Ma(2026)]{ma2025methods}
+Ma, J. (2026).
+\newblock Monitoring deployed clinical prediction models on irregular longitudinal data: functional
+{MMD}, exact nulls and calibrated sequential thresholds.
+\newblock Manuscript.
+
+
+\bibitem[Kelly et al.(2019)]{kelly2019}
+Kelly, C.~J., Karthikesalingam, A., Suleyman, M., Corrado, G., and King, D. (2019).
+\newblock Key challenges for delivering clinical impact with artificial intelligence.
+\newblock \emph{Nature Medicine}, 25(1):44--56.
+
+\bibitem[Wiens et al.(2019)]{wiens2019}
+Wiens, J., Saria, S., Sendak, M., et al. (2019).
+\newblock Do no harm: a roadmap for responsible machine learning for health care.
+\newblock \emph{Nature Medicine}, 25(9):1337--1340.
+
+\bibitem[Vela et al.(2022)]{vela2022}
+Vela, D., Sharp, A., Zhang, R., Nguyen, T., Hoang, A., and Pianykh, O.~S. (2022).
+\newblock Temporal quality degradation in {AI} models.
+\newblock \emph{Scientific Reports}, 12(1):11654.
+
+\bibitem[Dong et al.(2023)]{dong2023}
+Dong, T., Sinha, S., Zhai, B., et al. (2023).
+\newblock Performance drift is a major barrier to the safe use of machine learning in cardiac
+surgery.
+\newblock \emph{medRxiv}, 2023.01.21.23284795.
+
+\bibitem[Rahmani et al.(2023)]{rahmani2023}
+Rahmani, K., Thapa, R., Tsou, P., Casie Chetty, S., Barnes, G., Lam, C., and Tso, C.~F.
+(2023).
+\newblock Assessing the effects of data drift on the performance of machine learning models
+used in clinical sepsis prediction.
+\newblock \emph{International Journal of Medical Informatics}, 173:104930.
+
+\bibitem[Feng et al.(2022)]{feng2022}
+Feng, J., Phillips, R.~V., Malenica, I., Bishara, A., Hubbard, A.~E., Celi, L.~A., and
+Pirracchio, R. (2022).
+\newblock Clinical artificial intelligence quality improvement: towards continual monitoring
+and updating of {AI} algorithms in healthcare.
+\newblock \emph{npj Digital Medicine}, 5:66.
+
+\bibitem[Guan et al.(2025)]{guan2025}
+Guan, H., Bates, D., and Zhou, L. (2025).
+\newblock Keeping medical {AI} healthy and trustworthy: a review of detection and correction
+methods for system degradation.
+\newblock \emph{IEEE Transactions on Biomedical Engineering}, pages 1--16.
+
+\bibitem[Schuessler et al.(2025)]{schuessler2025}
+Schuessler, M., Fleming, S., Meyer, S., Seto, T., and Hernandez-Boussard, T. (2025).
+\newblock Diagnostic framework to validate clinical machine learning models locally on
+temporally stamped data.
+\newblock \emph{Communications Medicine}, 5(1):261.
+
+\bibitem[Zamzmi et al.(2025)]{zamzmi2025}
+Zamzmi, G., Venkatesh, K., Nelson, B., Prathapan, S., Yi, P., Sahiner, B., and Delfino, J.~G.
+(2025).
+\newblock Out-of-distribution detection and radiological data monitoring using statistical
+process control.
+\newblock \emph{Journal of Imaging Informatics in Medicine}, 38:997--1015.
+
+\bibitem[Qui\~nonero-Candela et al.(2009)]{quinonero2009}
+Qui\~nonero-Candela, J., Sugiyama, M., Schwaighofer, A., and Lawrence, N.~D. (2009).
+\newblock \emph{Dataset Shift in Machine Learning}.
+\newblock MIT Press.
+
+\bibitem[Moreno-Torres et al.(2012)]{moreno2012}
+Moreno-Torres, J.~G., Raeder, T., Alaiz-Rodr\'iguez, R., Chawla, N.~V., and Herrera, F.
+(2012).
+\newblock A unifying view on dataset shift in classification.
+\newblock \emph{Pattern Recognition}, 45(1):521--530.
+
+\bibitem[Gama et al.(2014)]{gama2014}
+Gama, J., \v{Z}liobait\.e, I., Bifet, A., Pechenizkiy, M., and Bouchachia, A. (2014).
+\newblock A survey on concept drift adaptation.
+\newblock \emph{ACM Computing Surveys}, 46(4):44.
+
+\bibitem[Lipton et al.(2018)]{lipton2018}
+Lipton, Z.~C., Wang, Y.-X., and Smola, A. (2018).
+\newblock Detecting and correcting for label shift with black box predictors.
+\newblock In \emph{Proceedings of the 35th International Conference on Machine Learning},
+PMLR 80:3122--3130.
+
+\bibitem[Finlayson et al.(2021)]{finlayson2021}
+Finlayson, S.~G., Subbaswamy, A., Singh, K., et al. (2021).
+\newblock The clinician and dataset shift in artificial intelligence.
+\newblock \emph{New England Journal of Medicine}, 385(3):283--286.
+
+\bibitem[Subbaswamy and Saria(2020)]{subbaswamy2020}
+Subbaswamy, A. and Saria, S. (2020).
+\newblock From development to deployment: dataset shift, causality, and shift-stable models
+in health {AI}.
+\newblock \emph{Biostatistics}, 21(2):345--352.
+
+\bibitem[Shewhart(1931)]{shewhart1931}
+Shewhart, W.~A. (1931).
+\newblock \emph{Economic Control of Quality of Manufactured Product}.
+\newblock D.~Van Nostrand.
+
+\bibitem[Brook and Evans(1972)]{brookevans1972}
+Brook, D. and Evans, D.~A. (1972).
+\newblock An approach to the probability distribution of {CUSUM} run length.
+\newblock \emph{Biometrika}, 59(3):539--549.
+
+\bibitem[Page(1954)]{page1954}
+Page, E.~S. (1954).
+\newblock Continuous inspection schemes.
+\newblock \emph{Biometrika}, 41(1/2):100--115.
+
+\bibitem[Hawkins and Olwell(1998)]{hawkins1998}
+Hawkins, D.~M. and Olwell, D.~H. (1998).
+\newblock \emph{Cumulative Sum Charts and Charting for Quality Improvement}.
+\newblock Springer.
+
+\bibitem[Montgomery(2009)]{montgomery2009}
+Montgomery, D.~C. (2009).
+\newblock \emph{Introduction to Statistical Quality Control}.
+\newblock Wiley, 6th edition.
+
+\bibitem[Huang et al.(2016)]{huang2016}
+Huang, W., Shu, L., Cao, J., and Tsung, F. (2016).
+\newblock Probability distribution of {CUSUM} charting statistics.
+\newblock \emph{IIE Transactions}, 48(4):324--332.
+
+\bibitem[Gretton et al.(2012)]{gretton2012}
+Gretton, A., Borgwardt, K.~M., Rasch, M.~J., Sch\"olkopf, B., and Smola, A. (2012).
+\newblock A kernel two-sample test.
+\newblock \emph{Journal of Machine Learning Research}, 13:723--773.
+
+\bibitem[Muandet et al.(2017)]{muandet2017}
+Muandet, K., Fukumizu, K., Sriperumbudur, B., and Sch\"olkopf, B. (2017).
+\newblock Kernel mean embedding of distributions: a review and beyond.
+\newblock \emph{Foundations and Trends in Machine Learning}, 10(1--2):1--141.
+
+\bibitem[Lopez-Paz and Oquab(2017)]{lopezpaz2017}
+Lopez-Paz, D. and Oquab, M. (2017).
+\newblock Revisiting classifier two-sample tests.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Jitkrittum et al.(2016)]{jitkrittum2016}
+Jitkrittum, W., Szab\'o, Z., Chwialkowski, K.~P., and Gretton, A. (2016).
+\newblock Interpretable distribution features with maximum testing power.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 29.
+
+\bibitem[Wynne and Duncan(2020)]{wynne2020}
+Wynne, G. and Duncan, A.~B. (2020).
+\newblock A kernel two-sample test for functional data.
+\newblock \emph{arXiv:2008.11095}.
+
+\bibitem[Sculley et al.(2015)]{sculley2015}
+Sculley, D., Holt, G., Golovin, D., et al. (2015).
+\newblock Hidden technical debt in machine learning systems.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 28.
+
+\bibitem[Breck et al.(2017)]{breck2017}
+Breck, E., Cai, S., Nielsen, E., Salib, M., and Sculley, D. (2017).
+\newblock The {ML} test score: a rubric for {ML} production readiness and technical debt
+reduction.
+\newblock In \emph{IEEE International Conference on Big Data}, pages 1123--1132.
+
+\bibitem[Saito and Rehmsmeier(2015)]{saito2015}
+Saito, T. and Rehmsmeier, M. (2015).
+\newblock The precision-recall plot is more informative than the {ROC} plot when evaluating
+binary classifiers on imbalanced datasets.
+\newblock \emph{PLoS ONE}, 10(3):e0118432.
+
+\bibitem[Davis and Goadrich(2006)]{davis2006}
+Davis, J. and Goadrich, M. (2006).
+\newblock The relationship between precision-recall and {ROC} curves.
+\newblock In \emph{Proceedings of the 23rd International Conference on Machine Learning},
+pages 233--240.
+
+\bibitem[Van Calster et al.(2019)]{vancalster2019}
+Van Calster, B., McLernon, D.~J., van Smeden, M., Wynants, L., and Steyerberg, E.~W. (2019).
+\newblock Calibration: the {Achilles} heel of predictive analytics.
+\newblock \emph{BMC Medicine}, 17:230.
+
+\bibitem[Guo et al.(2017)]{guo2017}
+Guo, C., Pleiss, G., Sun, Y., and Weinberger, K.~Q. (2017).
+\newblock On calibration of modern neural networks.
+\newblock In \emph{Proceedings of the 34th International Conference on Machine Learning},
+PMLR 70:1321--1330.
+
+\bibitem[Vickers and Elkin(2006)]{vickers2006}
+Vickers, A.~J. and Elkin, E.~B. (2006).
+\newblock Decision curve analysis: a novel method for evaluating prediction models.
+\newblock \emph{Medical Decision Making}, 26(6):565--574.
+
+\bibitem[Johnson et al.(2023)]{johnson2023}
+Johnson, A.~E.~W., Bulgarelli, L., Shen, L., et al. (2023).
+\newblock {MIMIC-IV}, a freely accessible electronic health record dataset.
+\newblock \emph{Scientific Data}, 10:1.
+
+\bibitem[Wang et al.(2017)]{wang2017}
+Wang, X., Peng, Y., Lu, L., Lu, Z., Bagheri, M., and Summers, R.~M. (2017).
+\newblock {ChestX-ray8}: hospital-scale chest {X}-ray database and benchmarks on
+weakly-supervised classification and localization of common thorax diseases.
+\newblock In \emph{IEEE Conference on Computer Vision and Pattern Recognition}, pages
+2097--2106.
+
+\bibitem[Irvin et al.(2019)]{irvin2019}
+Irvin, J., Rajpurkar, P., Ko, M., et al. (2019).
+\newblock {CheXpert}: a large chest radiograph dataset with uncertainty labels and expert
+comparison.
+\newblock In \emph{AAAI Conference on Artificial Intelligence}, 33(01):590--597.
+
+\bibitem[Bai et al.(2018)]{bai2018}
+Bai, S., Kolter, J.~Z., and Koltun, V. (2018).
+\newblock An empirical evaluation of generic convolutional and recurrent networks for
+sequence modeling.
+\newblock \emph{arXiv:1803.01271}.
+
+\bibitem[Singer et al.(2016)]{singer2016}
+Singer, M., Deutschman, C.~S., Seymour, C.~W., et al. (2016).
+\newblock The third international consensus definitions for sepsis and septic shock
+({Sepsis-3}).
+\newblock \emph{JAMA}, 315(8):801--810.
+
+\bibitem[Westfall and Young(1993)]{westfall1993}
+Westfall, P.~H. and Young, S.~S. (1993).
+\newblock \emph{Resampling-Based Multiple Testing: Examples and Methods for $p$-Value
+Adjustment}.
+\newblock Wiley.
+
+\bibitem[Chandola et al.(2009)]{chandola2009}
+Chandola, V., Banerjee, A., and Kumar, V. (2009).
+\newblock Anomaly detection: a survey.
+\newblock \emph{ACM Computing Surveys}, 41(3):1--58.
+
+\bibitem[Sch\"olkopf et al.(2000)]{scholkopf2000}
+Sch\"olkopf, B., Williamson, R.~C., Smola, A.~J., Shawe-Taylor, J., and Platt, J.~C. (2000).
+\newblock Support vector method for novelty detection.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 12, pages
+582--588.
+
+\end{thebibliography}
+
+\end{document}

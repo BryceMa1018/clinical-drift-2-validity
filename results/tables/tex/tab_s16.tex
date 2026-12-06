@@ -1,0 +1,15 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sepsis arm: linear versus quadratic feature maps, on 12 standardised principal components of the dynamic channel (50\% of the variance). Eight draws of 600 per side. The quadratic map is never better and is much worse on the shifts that matter.}
+\label{tab:s16}
+\begin{tabular}{lcccccc}
+\toprule
+shift & lin. & quad. & both & $\mmd^2$ lin. & $\mmd^2$ quad. & $\mmd^2$ both \\
+\midrule
+gcs\_default\_50 & 1.00 & 0.38 & 1.00 & 0.02145 & 0.00110 & 0.00664 \\
+natural\_2017\_19 & 0.88 & 0.12 & 0.00 & 0.00140 & 0.00006 & 0.00022 \\
+noise\_35 & 1.00 & 1.00 & 1.00 & 0.04730 & 0.15720 & 0.13643 \\
+\bottomrule
+\end{tabular}
+\end{table}

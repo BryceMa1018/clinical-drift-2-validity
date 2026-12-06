@@ -1,0 +1,340 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage[round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Supplementary material: Detecting drift is not detecting harm}}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.10}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.78}
+\newcommand{\mmd}{\mathrm{MMD}}
+\newcommand{\auroc}{\mathrm{AUROC}}
+\newcommand{\auprc}{\mathrm{AUPRC}}
+
+\title{\bfseries Supplementary material for\\[2pt]
+Detecting drift is not detecting harm:\\
+evidence from chest radiography and sepsis prediction}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+This supplement contains every table that the main text cites as S1--S17, and nothing else.
+All tables are generated from the result files of the two arms by
+\texttt{analysis/make\_supplement.py}; no number is transcribed by hand. Table numbering
+follows the order of citation.
+
+\section*{S1. Cohorts and model performance}
+
+\input{../analysis/out/tables/tab_s01}
+\input{../analysis/out/tables/tab_s02}
+
+Table~\ref{tab:s01} gives the sepsis cohorts and the frozen model's performance on each: AUROC
+falls from 0.844 to 0.792 to 0.786 across the three eras, and prevalence falls with it, so
+AUPRC and lift both drop faster than AUROC. Table~\ref{tab:s02} gives the imaging model's
+per-finding AUROC. The leakage-free ImageNet ResNet-18 is the arm used throughout; the
+CXR-pretrained DenseNet-121 is stronger and is the sensitivity arm for the acquisition ladder,
+reported in the main text's limitations.
+
+\section*{S2. The kernel, the weights and the localisation}
+
+The object is a patient, not a row. Patient $i$ is observed at hours $t_{i1}<\dots<t_{in_i}$
+with values $Z_i(t_{ij})\in\mathbb{R}^{p}$; we represent the patient by the piecewise-linear
+interpolation $f_i:[0,T^*]\to\mathbb{R}^{p}$ and compare patients in
+$L^2_w([0,T^*])$ with the kernel
+
+\begin{equation}
+k(f,g)=\exp\!\left(-\frac{\lVert f-g\rVert^2_{L^2_w}}{2\sigma^2}\right),
+\qquad
+\lVert h\rVert^2_{L^2_w}=\int_0^{T^*} w(t)\,\lVert h(t)\rVert^2\,dt ,
+\qquad
+w(t)\propto\mathrm{cov}(t)^{4},
+\end{equation}
+
+where $\mathrm{cov}(t)$ is the fraction of patients still under observation at $t$ and
+$\sigma$ is the median heuristic computed once on the pooled cohort and then held fixed.
+Three properties matter for the argument of the paper.
+
+\emph{Exactness.} With $\sigma$ fixed and the kernel evaluated on whole trajectories, the
+permutation test is exact for any $\alpha$ under exchangeability of patients.
+
+\emph{The null is the observed null.} The coverage weight is not a smoothing device. Padding
+every trajectory to the longest observed stay makes the tail of the window a comparison
+between the few patients still admitted and the many discharged, and the resulting null is a
+null of the padded data, not of the observed data. On a length-of-stay-only null in our
+simulation study, padding gave a 57.5\% false-alarm rate where the coverage weight gave 0.025.
+That number comes from synthetic trajectories, not from either cohort here, and is reported as
+a design justification.
+
+\emph{Localisation.} To identify which variables and which hours moved, we run a step-down
+max-$T$ procedure (Westfall and Young, 1993) over the marginal tests. The statistic for variable $j$
+is the same kernel restricted to that coordinate. Write $\hat t_j$ for its standardised value
+and $T^{\max}=\max_{j\in\mathcal{S}}\hat t_j$ over the surviving set $\mathcal{S}$. At each
+stage the null distribution of $T^{\max}$ is obtained by permuting patients between cohorts,
+recomputing every marginal statistic on the permuted labelling, and recording the maximum;
+the observed maximum is compared against that distribution, and the largest contributor is
+removed before the next stage. The procedure stops when no surviving hypothesis is
+significant, and controls the family-wise error rate in the strong sense.
+
+\emph{The permutation test in detail.} The Gram matrix $K$ over the pooled reference and
+monitoring patients is computed once. For the $b$-th permutation the labelling vector $z_b$
+indicates which patients are in the first cohort, and the statistic is the quadratic form
+$z_b^{\top}Kz_b$ with the diagonal removed. With $B$ permutations the Monte Carlo $p$-value is
+$(1+\#\{b:\hat t_b\ge \hat t_0\})/(B+1)$, computed in a single matrix product over all $B$
+labelings. With $B=400$ the smallest attainable $p$-value is $1/401\approx0.0025$, which is why
+the arm-level tables report $p=0.0025$ as the floor rather than as an exact value.
+
+One honest caveat about the kernel. On a fixed window with a common bandwidth, the $L^2$
+kernel is numerically equivalent to flattening the window and applying an RBF kernel. The
+paper does not claim a power advantage; what the functional form buys is the handling of
+unequal lengths without inventing data.
+
+\section*{S3. The cross-site comparison}
+
+\input{../analysis/out/tables/tab_s03}
+
+A probe trained on NIH ChestX-ray14 and applied unchanged to CheXpert loses AUROC on every
+finding (Table~\ref{tab:s03}). The per-finding differences are between $-0.134$ and $-0.185$.
+The paired patient-level bootstrap on the macro average gives $-0.128$ (95\% CI $-0.193$ to
+$-0.094$), which is the estimate used in the main text. The unpaired difference of the two
+macro AUROCs is larger ($-0.161$) because the two sites are weighted differently; roughly half
+of the paired estimate survives if CheXpert's uncertain labels are reclassified rather than
+counted as negative.
+
+Pneumonia has no NIH estimate because its NIH positives are too few for a stable AUROC; it is
+excluded from the macro average on both sides.
+
+\section*{S4. Analytic versus empirical CUSUM limits}
+
+\input{../analysis/out/tables/tab_s04}
+\input{../analysis/out/tables/tab_s05}
+
+Table~\ref{tab:s04} makes a narrower point than it might first appear to. Two routes give a
+control limit: the exact stationary solution of the CUSUM integral equation, obtained by the
+recursion of Brook and Evans (1972) with a kernel density estimate of the standardised shadow
+draws, and the bootstrap quantile of the CUSUM maximum over simulated streams. At a matched
+nominal level the two agree: a per-period target of 1\% ($\alpha=0.001$ per look) gives limits of
+4.93 against 4.87 for the input channel and 5.87 against 6.17 for the output channel, with realised
+false-alarm rates of 0.55\% and 0.62\% (input) and 0.92\% and 0.62\% (output), all within
+Monte-Carlo error of the nominal 1\%. Agreement between a procedure that assumes independent
+increments and one that inherits whatever dependence the shared reference induces is also evidence
+that the serial dependence here is mild.
+
+What goes wrong in practice is the level convention, not the approximation. A limit is usually
+specified through the average run length, so the free parameter is the per-observation tail
+probability; a deployment experiences the per-period rate, whether any alarm occurs in $B$ looks.
+Over ten windows $\alpha=0.05$ per look implies a 40.1\% per-period rate, and the realised 37--48\%
+confirms it. Quoting the per-observation $\alpha$ as though it were the per-period rate understates
+the false-alarm burden by a factor of order $B$.
+
+We adopt the bootstrap because it needs no density estimate and is a single code path for every
+channel and arm; the integral-equation solution is the check on it.
+
+Table~\ref{tab:s05} shows that the CUSUM allowance $k$ is not a sensitive knob: across
+$k\in\{0.25,0.5,1.0\}$ the alarm rates move by a few points and the ordering of the two
+channels does not change.
+
+\section*{S5. What the calibration source costs}
+
+\input{../analysis/out/tables/tab_s06}
+
+The distinction between calibrating on the reference split and on a disjoint shadow stream is
+the difference between a monitor that is usable and one that is not
+(Table~\ref{tab:s06}). The error is concentrated on the output channel, whose statistic is the
+most right-skewed: calibrating on the reference split raises its false-alarm rate to 17--20\%,
+against 2\% under a disjoint shadow. The input channel is far less affected (3--7\%), which is
+itself a small illustration of the paper's point --- the two channels do not fail in the same
+way.
+
+\section*{S6. The unit of inference and size calibration}
+
+\input{../analysis/out/tables/tab_s07}
+\input{../analysis/out/tables/tab_s08}
+
+Table~\ref{tab:s07} is the most alarming single number in the paper. Forty random
+subject-level splits of one distribution; both halves are the same data. Permuting patients
+gives 5\% false alarms, permuting admissions 7\%, and treating each patient-hour as an
+independent sample gives 100\% --- the test rejects in every draw.
+
+Table~\ref{tab:s08} records the size calibration, including a correction. A 100-split estimate
+of 0.11 for the output channel looked like mild anti-conservatism; a 500-split re-run returned
+0.034 (Wilson 0.021--0.054). The first estimate was Monte Carlo noise, which is a caution about
+calibration studies with few replications rather than a property of the statistic.
+
+\section*{S7. Localisation of the 2017--19 drift}
+
+\input{../analysis/out/tables/tab_s09}
+\input{../analysis/out/tables/tab_s10}
+
+Two variables survive family-wise correction in Table~\ref{tab:s09}, and both are
+electrolytes. The next four are a liver panel and a haemodynamic summary. This is not the
+signature of an instrument change; it is consistent with a change in which patients were
+admitted and how they were worked up.
+
+Table~\ref{tab:s10} shows the same drift along the time axis: the statistic increases
+monotonically from 0.00069 in the first six hours to 0.00163 in the last.
+
+\section*{S8. Perturbations and the damage ladder}
+
+\input{../analysis/out/tables/tab_s11}
+\input{../analysis/out/tables/tab_s12}
+
+Table~\ref{tab:s11} lists every perturbation tried, in the order the four probe rounds ran.
+The intervals are not comparable across rounds: probes 1--2 staged 300 admissions and probes
+3--4 the whole second half, so the later intervals are tighter. What is comparable is the sign
+and significance, and there the pattern is stark --- eighteen of twenty mechanisms do not move
+AUROC outside its interval, and the two that do both overwrite \emph{missing} entries as well
+as observed ones.
+
+One construction does not appear: permuting whole patient records. Under our implementation it
+turned out to be a no-op (it moved the labels with the features), so its zero effect carries no
+information and reporting it would be misleading.
+
+Table~\ref{tab:s12} is the replicated injection panel, with detection rates for all four
+channels alongside the harm. The saturation is visible in the column structure: every row with
+a significant loss has detection 1.00 in every channel.
+
+\section*{S9. Prevalence decomposition}
+
+\input{../analysis/out/tables/tab_s13}
+
+AUPRC is lift times prevalence, and the log ratio splits additively
+(Table~\ref{tab:s13}). Roughly half of the AUPRC collapse between eras is the population
+getting healthier and half is the model ranking worse. A report that quotes AUPRC alone
+attributes all of it to the model.
+
+\section*{S10. Sequential monitoring and sample size}
+
+\input{../analysis/out/tables/tab_s14}
+\input{../analysis/out/tables/tab_s15}
+
+Table~\ref{tab:s14} is the prospective regime: 100-admission batches, a CUSUM calibrated on a
+control-only shadow stream to a 5\% per-stream false-alarm rate. The calibration holds
+(0.03--0.07) and the detection rate for the natural drift is 8--14\% within seven post-change
+batches, against 100\% for the pooled 800-versus-800 test in the main text.
+
+Table~\ref{tab:s15} isolates the sample-size dependence at fixed shift. A shift worth 0.078
+AUROC is caught at every size; one worth 0.017 needs several hundred admissions per side; the
+true null stays at its nominal level throughout.
+
+\section*{S11. Feature map}
+
+\input{../analysis/out/tables/tab_s16}
+
+The quadratic map is the one our simulation work identified as necessary for a pure dependence
+change. On this cohort it is never better and is much worse wherever it matters
+(Table~\ref{tab:s16}): 0.12 against 0.88 on the natural drift, 0.38 against 1.00 on the GCS
+artefact. The drift here is first order, and 78 cross-product features spread a fixed amount of
+signal over a larger space.
+
+\section*{S12. Robustness}
+
+\input{../analysis/out/tables/tab_s17}
+
+The absolute $\mmd^2$ depends on the draw, because the bandwidth is estimated on the pooled
+sample; the pattern does not (Table~\ref{tab:s17}). Shortening the window removes signal
+($0.68\times$ at 12 h for the earlier target era) and the coverage exponent changes the
+statistic by less than 10\%.
+
+\section*{S13. Computing the CUSUM control limit}
+
+A control limit has to be read off the null distribution of the chart, and there are two ways to
+get it: simulate the null and take a quantile, or solve the integral equation that the CUSUM
+recursion induces. The main text uses the first and reports the second as a check. This appendix
+gives both, together with the numerical settings needed to reproduce them.
+
+\subsection*{S13.1 The bootstrap route}
+
+Let $Z_1,\dots,Z_B$ be standardised batch statistics computed on a drift-free shadow stream, and
+let $\hat\mu_0,\hat\sigma_0$ be their mean and standard deviation. Run the recursion of
+Equation 4 of the main text --- repeated here for convenience, with
+$\tilde Z_b=(T_b-\hat\mu_0)/\hat\sigma_0$
+--- and record $\max_b S_b$. Repeat over $N$ independent shadow streams and take the empirical
+$(1-\alpha)$ quantile of the resulting maxima. This is Equation 5 of the main text. The
+number of looks $B$ enters the calibration, so a limit calibrated for $B=10$ is not valid for
+$B=40$; the stream length has to be fixed before the limit is set.
+
+\subsection*{S13.2 The integral-equation route}
+
+The alternative solves for the null distribution directly. Standardise the calibration statistics
+on $\mathcal{S}$, estimate their density $f$ by a Gaussian kernel density estimate and their
+distribution function $F$ by the empirical CDF, and fix the allowance $k$. For a candidate level
+$u\ge 0$ define $P(u)$ by the fixed point of
+
+\begin{equation}
+P(u)=1-F(u+k)+\int_0^u P(u-x)\,f(x+k)\,dx .
+\label{eq:cusumint}
+\end{equation}
+
+The recursion is solved numerically on a grid:
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=1pt,topsep=3pt]
+\item Fix $u_{\max}=15$ and a grid $u_j=j\Delta$, $j=0,\dots,n-1$, with $n=1500$ and
+  $\Delta=u_{\max}/(n-1)$.
+\item Estimate $f$ with a Gaussian KDE evaluated on $[-u_{\max}-k,\,u_{\max}+k]$ and linearly
+  interpolated; take $F$ as the empirical CDF of the standardised calibration statistics.
+\item Initialise $P^{(0)}(u_j)=1-F(u_j+k)$.
+\item Iterate
+  $P^{(m+1)}(u_j)=1-F(u_j+k)+\Delta\sum_{i=0}^{j}P^{(m)}(u_i)\,f(u_{j-i}+k)$,
+  which is a discrete convolution truncated to the grid, until
+  $\max_j|P^{(m+1)}(u_j)-P^{(m)}(u_j)|<10^{-3}$ or 500 iterations. Convergence is typically
+  reached in three iterations.
+\item Invert: the limit is the value of $u$ at which $P(u)=1-\text{confidence}$, obtained by linear
+  interpolation between the sorted pairs $(P(u_j),u_j)$.
+\end{enumerate}
+
+At $u=0$ the recursion collapses to $1-F(k)$, the probability that a single increment from the
+baseline exceeds the allowance, which is the natural normalisation of this fixed point. This
+constant multiplies the solution, so inverting at $1-\text{confidence}$ selects a slightly
+\emph{more conservative} level than the exact $(1-\text{confidence})$ quantile of the null
+supremum. The direction is visible in the realised rates: 0.55\% and 0.92\% against a nominal 1\%
+(Table~S4). The bootstrap does not carry this factor, which is one reason we prefer it for the
+reported operating point.
+
+\subsection*{S13.3 The two routes agree}
+
+Run at a matched nominal level --- a per-period target of 1\% over ten looks, i.e.\
+$\alpha=0.001$ per look --- the integral-equation limit is $h=4.93$ for the input channel and
+$5.87$ for the output channel, against $4.87$ and $6.17$ from the bootstrap. Evaluated on 4{,}000
+fresh null streams, the two rules produce false-alarm rates of 0.55\% and 0.62\% (input) and
+0.92\% and 0.62\% (output), all within Monte-Carlo error of the nominal 1\%. Agreement between a
+procedure that assumes independent increments and one that inherits whatever dependence the shared
+reference induces is also evidence that the serial dependence here is mild.
+
+\subsection*{S13.4 Practical notes}
+
+\begin{itemize}
+\item \textbf{The null must come from data disjoint from the reference.} Either route, applied to
+  windows drawn from the reference split itself, sets the limit too low: such windows have 34\%
+  smaller $\mmd^2$ spread than windows drawn from a monitoring split, so $\hat\sigma_0$ is
+  underestimated. In the sepsis implementation the resulting chart alarmed in 10 of 10 windows on
+  a drift-free stream.
+\item \textbf{Limits are not transferable.} The limit depends on the null, which depends on the
+  object being monitored; the four channels of the sepsis arm and the two of the imaging arm each
+  have their own.
+\item \textbf{The allowance.} $k=0.5$ in units of $\hat\sigma_0$ throughout; Table~S5 shows the
+  alarm rates are insensitive to $k\in\{0.25,0.5,1.0\}$.
+\item \textbf{Two-sided charts.} The imaging implementation runs an upper and a lower chart
+  symmetrically; the sepsis arm is one-sided because a decrease in distance is not an event of
+  interest.
+\end{itemize}
+
+\end{document}

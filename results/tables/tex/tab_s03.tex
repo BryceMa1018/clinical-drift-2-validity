@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Imaging arm: the cross-site comparison. A probe trained on NIH is applied unchanged to CheXpert. The last row is the paired patient-level bootstrap estimate used in the main text; the raw difference of macro AUROCs is larger ($-0.161$) because it is not paired and weights the findings differently.}
+\label{tab:s03}
+\begin{tabular}{lrrr}
+\toprule
+finding & NIH AUROC & CheXpert AUROC & $\Delta$ \\
+\midrule
+Atelectasis & 0.7533 & 0.6020 & $-0.1514$ \\
+Cardiomegaly & 0.7895 & 0.6223 & $-0.1672$ \\
+Effusion & 0.8569 & 0.7225 & $-0.1343$ \\
+Consolidation & 0.7888 & 0.6231 & $-0.1657$ \\
+Pneumonia & --- & 0.5429 & --- \\
+Pneumothorax & 0.7088 & 0.5243 & $-0.1845$ \\
+\midrule
+\multicolumn{3}{l}{macro, paired bootstrap} & \textbf{$-0.1283$} $[-0.193,\,-0.094]$ \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,15 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Imaging arm: what the calibration source costs. Per-stream false-alarm rate on a drift-free stream, under three calibration schemes. Calibrating on the reference split (the obvious implementation) concentrates the error on the output channel, whose statistic is the most skewed.}
+\label{tab:s06}
+\begin{tabular}{lccc}
+\toprule
+channel & reference split (ImageNet) & reference split (CXR) & disjoint shadow \\
+\midrule
+TAE & 7\% & 3\% & 3\% \\
+BBSD & 20\% & 17\% & 2\% \\
+JOINT & 7\% & 3\% & 3\% \\
+\bottomrule
+\end{tabular}
+\end{table}

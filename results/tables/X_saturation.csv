@@ -1,0 +1,65 @@
+arm,shift,mmd2,channel,detect
+imaging,gamma 1.00,,input (TAE),0.1
+imaging,gamma 1.00,,output (BBSD),0.0
+imaging,gamma 0.95,0.00034,input (TAE),0.0
+imaging,gamma 0.95,0.00034,output (BBSD),0.0
+imaging,gamma 0.90,0.00126,input (TAE),0.9
+imaging,gamma 0.90,0.00126,output (BBSD),0.7
+imaging,gamma 0.85,0.00323,input (TAE),1.0
+imaging,gamma 0.85,0.00323,output (BBSD),1.0
+imaging,gamma 0.80,0.0065,input (TAE),1.0
+imaging,gamma 0.80,0.0065,output (BBSD),1.0
+imaging,gamma 0.70,0.01619,input (TAE),1.0
+imaging,gamma 0.70,0.01619,output (BBSD),1.0
+sepsis,none,-0.0001987835003036,static,0.0
+sepsis,none,-0.0001987835003036,dynamic,0.0
+sepsis,none,-0.0001987835003036,hidden,0.0
+sepsis,none,-0.0001987835003036,output,0.0
+sepsis,gcs_default_25,0.0041161360011499,static,1.0
+sepsis,gcs_default_25,0.0041161360011499,dynamic,1.0
+sepsis,gcs_default_25,0.0041161360011499,hidden,1.0
+sepsis,gcs_default_25,0.0041161360011499,output,1.0
+sepsis,gcs_default_50,0.0107385113256739,static,1.0
+sepsis,gcs_default_50,0.0107385113256739,dynamic,1.0
+sepsis,gcs_default_50,0.0107385113256739,hidden,1.0
+sepsis,gcs_default_50,0.0107385113256739,output,1.0
+sepsis,gcs_default_75,0.0200476731872361,static,1.0
+sepsis,gcs_default_75,0.0200476731872361,dynamic,1.0
+sepsis,gcs_default_75,0.0200476731872361,hidden,1.0
+sepsis,gcs_default_75,0.0200476731872361,output,1.0
+sepsis,gcs_default_100,0.0332519334857135,static,1.0
+sepsis,gcs_default_100,0.0332519334857135,dynamic,1.0
+sepsis,gcs_default_100,0.0332519334857135,hidden,1.0
+sepsis,gcs_default_100,0.0332519334857135,output,1.0
+sepsis,noise_10,0.0013795533032365,static,1.0
+sepsis,noise_10,0.0013795533032365,dynamic,0.25
+sepsis,noise_10,0.0013795533032365,hidden,1.0
+sepsis,noise_10,0.0013795533032365,output,0.05
+sepsis,noise_35,0.0029836737077686,static,1.0
+sepsis,noise_35,0.0029836737077686,dynamic,1.0
+sepsis,noise_35,0.0029836737077686,hidden,1.0
+sepsis,noise_35,0.0029836737077686,output,1.0
+sepsis,temp_fahrenheit,0.0296976230047505,static,1.0
+sepsis,temp_fahrenheit,0.0296976230047505,dynamic,1.0
+sepsis,temp_fahrenheit,0.0296976230047505,hidden,0.75
+sepsis,temp_fahrenheit,0.0296976230047505,output,0.0
+sepsis,labs_all_missing,0.1499779944470143,static,1.0
+sepsis,labs_all_missing,0.1499779944470143,dynamic,1.0
+sepsis,labs_all_missing,0.1499779944470143,hidden,1.0
+sepsis,labs_all_missing,0.1499779944470143,output,1.0
+sepsis,temporal_jitter,0.000507199322524,static,0.0
+sepsis,temporal_jitter,0.000507199322524,dynamic,0.9
+sepsis,temporal_jitter,0.000507199322524,hidden,1.0
+sepsis,temporal_jitter,0.000507199322524,output,1.0
+sepsis,label_prior,-0.0001602345088824,static,0.0
+sepsis,label_prior,-0.0001602345088824,dynamic,0.0
+sepsis,label_prior,-0.0001602345088824,hidden,0.1
+sepsis,label_prior,-0.0001602345088824,output,0.15
+sepsis,combo_default,0.0428380638223437,static,1.0
+sepsis,combo_default,0.0428380638223437,dynamic,1.0
+sepsis,combo_default,0.0428380638223437,hidden,1.0
+sepsis,combo_default,0.0428380638223437,output,1.0
+sepsis,chart_delay,0.0111388963495617,static,1.0
+sepsis,chart_delay,0.0111388963495617,dynamic,1.0
+sepsis,chart_delay,0.0111388963495617,hidden,1.0
+sepsis,chart_delay,0.0111388963495617,output,1.0

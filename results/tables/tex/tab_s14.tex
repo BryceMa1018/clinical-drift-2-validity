@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{Sepsis arm: sequential monitoring. Threshold calibrated on a control-only shadow stream; \emph{delay} is the number of 100-admission batches after the change point until the first alarm, out of seven post-change batches.}
+\label{tab:s14}
+\begin{tabular}{llccccc}
+\toprule
+stream & channel & $h$ & false alarms & detect rate & median delay & 90th pct \\
+\midrule
+control\_to\_control & static & 4.36 & 0.033 & 0.053 & 3.0 & 6.5 \\
+control\_to\_control & dynamic & 4.21 & 0.043 & 0.083 & 3.0 & 6.0 \\
+control\_to\_control & output & 4.42 & 0.043 & 0.020 & 1.0 & 1.0 \\
+control\_to\_2017\_19 & static & 4.23 & 0.073 & 0.087 & 2.0 & 6.5 \\
+control\_to\_2017\_19 & dynamic & 4.27 & 0.053 & 0.083 & 4.0 & 7.0 \\
+control\_to\_2017\_19 & output & 4.55 & 0.060 & 0.137 & 3.0 & 6.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
