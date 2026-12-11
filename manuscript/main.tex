@@ -63,7 +63,10 @@ calibrated on a disjoint shadow stream.
 \noindent\textbf{Results.} Both arms separate detection from harm. The most distant acquisition
 shift, 24 times further than the cross-site shift, cost 0.009 AUROC; the cross-site shift cost
 0.128 (95\% CI 0.094 to 0.193). In sepsis two shifts of almost identical distance (0.0297 and
-0.0333) differed in harm by a factor of 288. Every shift costing more than 0.005 AUROC was
+0.0333) differed in harm by a factor of 288. Within a single family the ordering held
+--- across a ten-level charting ladder the rank correlation between distance and harm was
+1.00 --- but the level of the curve differed between families, so a threshold calibrated on
+one family did not transfer to another. Every shift costing more than 0.005 AUROC was
 detected with probability 1.00, while shifts costing nothing were detected anywhere from 0\% to
 100\% depending on family. The mapping depended on four unobserved arguments: which shift moved
 (input channel 82\% versus output 29\% on acquisition); which sample is inferred (per-hour
@@ -84,7 +87,7 @@ MIMIC-IV; chest radiography; sequential analysis; evaluation methodology
 \begin{itemize}
 \item A drift alarm is a diagnostic test for model harm, and its specificity is untested.
 \item Two modalities: a dialled acquisition shift and real temporal drift with clustering.
-\item Distance ranked harm the wrong way round in both arms; detection saturated at 1.00.
+\item Distance orders harm within a shift family but not across families; detection saturated at 1.00.
 \item Four unobserved arguments decide the verdict: family, unit, aggregation, metric.
 \item We give a five-decision instrument and a reporting contract for drift monitors.
 \end{itemize}
@@ -157,7 +160,7 @@ and the reporting contract that would make the step testable.
 \item Two real-data arms that stress different parts of the problem: a controlled arm in chest
   radiography where the shift can be dialled, and an observational arm in sepsis prediction
   where the drift is real, longitudinal and clustered (\autoref{sec:arms}).
-\item Evidence that distance does not identify harm in either modality
+\item Evidence that distance orders harm within a shift family but not across families,
   (\autoref{sec:harm}, \autoref{fig:harm}), that detection saturates
   (\autoref{fig:saturate}), and that each of the four arguments moves the mapping
   (\autoref{sec:four}).
@@ -592,17 +595,25 @@ frozen network, so that harm is measured on the same patients.
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.98\textwidth]{../results/figures/figc_harm.pdf}
-\caption{Monitor distance against model harm, both arms. Left: the acquisition ladder and the
-cross-site shift. Right: injected shifts in sepsis. In both panels the vertical axis is the
-change in discrimination and the horizontal axis is the monitor statistic. Neither panel shows
-a usable relation.}
+\caption{Monitor distance against model harm, both arms. The horizontal axis is a level-one
+statistic --- a kernel distance between covariate samples --- and the vertical axis is a
+level-three quantity, the change in discrimination, which reads the pair of score and outcome.
+The panels are therefore cross-level by construction: a level-one reading is used to predict a
+level-three quantity. Left: the acquisition ladder and the cross-site shift. Right: injected
+shifts in sepsis. Neither panel supports reading a harm from a distance.}
 \label{fig:harm}
 \end{figure}
 
 \subsection{The controlled arm: 24 times the distance, a tenth of the harm}
 
-Sweeping the acquisition transform over a 300-fold range of monitor distance leaves macro AUROC
-essentially unchanged (\autoref{fig:harm}, left). No level's patient-level bootstrap interval
+The monitor in both panels is a kernel two-sample distance on the inputs, a level-one statistic,
+while the quantity it is asked to predict is the change in discrimination, which is defined on
+the pair of score and outcome and is therefore level three. The comparison is cross-level by
+construction, and that is what a deployment does when it reads a data-drift alarm as a
+statement about the model. Appendix~S14 makes the mismatch explicit, reports the same
+comparison for a level-two monitor that reads the scores, and gives the condition under
+which the ordering returns. Sweeping the acquisition transform over a 300-fold range of monitor
+distance leaves macro AUROC essentially unchanged (\autoref{fig:harm}, left). No level's patient-level bootstrap interval
 excludes zero. The most extreme under-exposure, gamma 0.40, sits at $\mmd^2=0.097$ and costs
 0.009 AUROC (95\% CI $-0.021$ to $+0.005$).
 

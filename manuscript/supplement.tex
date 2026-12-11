@@ -340,4 +340,53 @@ reference induces is also evidence that the serial dependence here is mild.
   interest.
 \end{itemize}
 
+\section*{S14. The level of the monitor and the level of the target}
+
+The distance-versus-harm figure of the main text places a kernel two-sample distance on the
+covariates against the change in discrimination. The two are not at the same level. The
+distance reads the inputs and is therefore level one; discrimination is defined on the pair of
+score and outcome and is level three. The comparison is cross-level by construction, which is
+what a deployment does when it reads a data-drift alarm as a statement about the model. This
+appendix reports what the mismatch costs, and the condition under which it costs nothing.
+
+\subsection*{S14.1 Reading the scores instead}
+
+A level-two monitor reads the scores rather than the inputs. Applying the same kernel to the
+risk trajectory --- same unit, same permutation null, same everything else --- raises the rank
+correlation with harm over the twelve injected shifts from $0.59$ ($p=0.042$) to $0.73$
+($p=0.007$). The rise is expected. The score is a function of the inputs, so it has already
+discarded the variation the model ignores, and that is precisely the variation that dilutes a
+level-one distance.
+
+The failure does not disappear with the level. Charting delay is the second most distant shift
+on the score channel, at $0.3395$, and costs $0.021$ AUROC; a shift three per cent closer in
+distance, the full GCS artefact, costs $0.115$. That is a fivefold difference in cost at a
+separation the monitor cannot resolve.
+
+\subsection*{S14.2 Within a family the ordering returns}
+
+Across families the relation is not a function. Within a family it is, for a reason that has
+nothing to do with the level of the monitor. A shift family is parameterised by a single
+strength. If the distance at any level and the harm are both monotone in that strength, then
+one orders the other whatever the level, because both are monotone functions of the same
+variable.
+
+\input{../results/tables/tex/tab_s18}
+
+Table~\ref{tab:s18} is a ten-level GCS ladder. Every channel is strictly increasing in the
+share of admissions charted as the default, and the harm is too, so the rank correlation with
+harm is $1.00$ in all four channels, with no inversion anywhere in the sequence. Four points
+from the same family appear in Table~\ref{tab:s12}. The ten-level run is an independent draw
+--- each level selects its own random subset of admissions --- and agrees with those four to
+within Monte Carlo error, by $0.0004$ to $0.009$ on the two channels shown.
+
+\subsection*{S14.3 What this licenses}
+
+Three statements that look inconsistent are all true. A distance detects some changes and is
+structurally blind to others, so its silence is not evidence that nothing happened. Within a
+family it orders harm correctly, so its reading can rank one strength against another. And it
+never quantifies harm, because the level of the curve differs between families, so a threshold
+calibrated on one family does not transfer to another. What the monitor cannot see is which
+family it is looking at.
+
 \end{document}

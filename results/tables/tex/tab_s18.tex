@@ -1,0 +1,26 @@
+\begin{table}[htbp]
+\centering
+\small
+\caption{The GCS charting ladder at ten levels. A share of admissions has GCS charted as the
+default 3; the model is re-scored on the whole second half of the control era at each level.
+The level-one statistic is the kernel distance on the 52-variable trajectory, the level-two
+statistic the same kernel on the risk trajectory. Harm is the paired change in AUROC, with a
+patient-level bootstrap interval; bold marks an interval that excludes zero.}
+\label{tab:s18}
+\begin{tabular}{lcccc}
+\toprule
+GCS charted as 3 & $\Delta$AUROC & 95\% CI & level-1 $\mmd^2$ & level-2 $\mmd^2$ \\
+\midrule
+10\% & -0.0127 & $[-0.059,\,+0.034]$ & 0.0014 & 0.0039 \\
+20\% & -0.0211 & $[-0.067,\,+0.022]$ & 0.0035 & 0.0129 \\
+30\% & -0.0356 & $[-0.081,\,+0.007]$ & 0.0059 & 0.0284 \\
+40\% & -0.0514 & $[-0.101,\,+0.001]$ & 0.0083 & 0.0575 \\
+50\% & \textbf{-0.0571} & $[-0.110,\,-0.007]$ & 0.0111 & 0.0825 \\
+60\% & \textbf{-0.0643} & $[-0.118,\,-0.012]$ & 0.0143 & 0.1257 \\
+70\% & \textbf{-0.0707} & $[-0.124,\,-0.024]$ & 0.0185 & 0.1702 \\
+80\% & \textbf{-0.0814} & $[-0.138,\,-0.031]$ & 0.0229 & 0.2245 \\
+90\% & \textbf{-0.0875} & $[-0.140,\,-0.037]$ & 0.0277 & 0.2833 \\
+100\% & \textbf{-0.0988} & $[-0.156,\,-0.047]$ & 0.0340 & 0.3452 \\
+\bottomrule
+\end{tabular}
+\end{table}
