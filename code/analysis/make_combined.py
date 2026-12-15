@@ -101,7 +101,7 @@ def sepsis_harm():
     kind = np.where(m["kind"].isin(["gcs_default", "combo_default"]), "damaging",
                     np.where(m["shift"] == "none", "null", "benign"))
     return pd.DataFrame({"arm": "sepsis", "kind": kind, "label": m["shift"],
-                         "mmd2": m["dynamic_mmd2"], "harm": m["d_auroc"],
+                         "mmd2": m["static_mmd2"], "harm": m["d_auroc"],
                          "lo": m["d_lo"], "hi": m["d_hi"]})
 
 
@@ -127,7 +127,7 @@ def saturation():
         for ch, col in (("static", "static_detect"), ("dynamic", "dynamic_detect"),
                         ("hidden", "hidden_detect"), ("output", "output_detect")):
             recs.append({"arm": "sepsis", "shift": r["shift"],
-                         "mmd2": r["dynamic_mmd2"], "channel": ch, "detect": r[col]})
+                         "mmd2": r["static_mmd2"], "channel": ch, "detect": r[col]})
     return pd.DataFrame(recs)
 
 

@@ -62,8 +62,8 @@ calibrated on a disjoint shadow stream.
 
 \noindent\textbf{Results.} Both arms separate detection from harm. The most distant acquisition
 shift, 24 times further than the cross-site shift, cost 0.009 AUROC; the cross-site shift cost
-0.128 (95\% CI 0.094 to 0.193). In sepsis two shifts of almost identical distance (0.0297 and
-0.0333) differed in harm by a factor of 288. Within a single family the ordering held
+0.128 (95\% CI 0.094 to 0.193). In sepsis two shifts a third apart in distance (0.0252 and
+0.0327) differed in harm by a factor of 288. Within a single family the ordering held
 --- across a ten-level charting ladder the rank correlation between distance and harm was
 1.00 --- but the level of the curve differed between families, so a threshold calibrated on
 one family did not transfer to another. Every shift costing more than 0.005 AUROC was
@@ -307,14 +307,14 @@ arguments that the monitor does not observe.}
 \label{fig:concept}
 \end{figure}
 
-\section{A measurement instrument}
+﻿\section{A measurement instrument}
 \label{sec:instrument}
 
-The claim of \autoref{sec:assumption} can only be tested if $D$ and $H$ are measured on the
-same data, if the null distribution of $D$ is correct, and if the alarm threshold means what it
-says. Each of these is a place where the obvious implementation is wrong.
-\autoref{fig:instrument} lists the five decisions; this section gives the construction and the
-reason for each.
+The claim of \autoref{sec:assumption} can only be tested if $D$ and $H$ are measured on the same
+data, if the null distribution of $D$ is correct, and if the alarm threshold means what it says.
+Each of these is a place where the obvious implementation is wrong. \autoref{fig:instrument} lists
+the five decisions; this section gives the construction and the reason for each, and points to the
+web appendix for the detail.
 
 \begin{figure}[htbp]
 \centering
@@ -329,177 +329,39 @@ default breaks. Each failure mode was observed in our own runs, not hypothesised
 A monitoring run has four ingredients. A \emph{reference set} $\mathcal{R}$ of $n_0$ patients
 drawn from a period in which the model was known to be acceptable. A \emph{stream} of incoming
 patients, grouped into consecutive \emph{batches} $\mathcal{B}_1,\mathcal{B}_2,\dots$ of size
-$m$ --- in a deployment, whatever volume arrives between two looks. A \emph{statistic}
-$T_b=D(\mathcal{R},\mathcal{B}_b)$ measuring how far batch $b$ has moved. And a
-\emph{decision rule} mapping the sequence $T_1,T_2,\dots$ to an alarm.
+$m$. A \emph{statistic} $T_b=D(\mathcal{R},\mathcal{B}_b)$. And a \emph{decision rule} mapping the
+sequence $T_1,T_2,\dots$ to an alarm. The statistic is computed fresh for each batch against the same
+reference set; the reference does not drift with the stream, which is what a deployment does and what
+makes the null tractable.
 
-The statistic is computed fresh for each batch against the same reference set; the reference
-does not drift with the stream. This is what a deployment does --- a frozen baseline is the only
-thing available without labels --- and it is also what makes the null tractable, because the
-reference half of every comparison is fixed.
+Two regimes are reported throughout. A \emph{one-shot} regime compares two samples of equal size and
+reports a $p$-value; this is the regime in which the drift literature usually evaluates monitors. A
+\emph{sequential} regime sizes the alarm threshold so that the false-alarm rate is controlled per
+stream; this is the regime a deployment operates in. Section~\ref{sec:pooled} shows the two give
+detection rates an order of magnitude apart on the same drift, which is why both are reported.
 
-Two regimes are reported throughout. A \emph{one-shot} regime compares two samples of equal
-size and reports a $p$-value; this is the regime in which the drift literature usually
-evaluates monitors, and it is what a retrospective audit can compute. A \emph{sequential}
-regime sizes the alarm threshold so that the false-alarm rate is controlled per stream rather
-than per test; this is the regime a deployment operates in. Section~\ref{sec:pooled} shows that
-the two give detection rates an order of magnitude apart on the same drift, which is why both
-are reported.
+\subsection{The monitor}
 
-\subsection{The object}
+The primary statistic is a kernel two-sample test on a fixed-length summary of each admission: the
+first-day mean of the 52 dynamic variables and the 37 static fields, one row per patient. The kernel
+is squared-exponential with the bandwidth set at the median inter-admission distance of the pooled
+cohort. The null is obtained by permuting patients, not rows. The alarm threshold is the quantile of
+the running CUSUM maximum over a shadow stream that never serves as reference. This is a standard
+implementation of a drift monitor, and the point is what its readings can and cannot support; the
+construction is given in full in the web appendix (Sections~S2, S6, S13) and in the companion methods
+paper \citep{ma2025methods}. Where a channel comparison is made, the same test is applied to the full
+trajectory, the model's penultimate representation, and the scalar risk trajectory, and each is
+labelled.
 
-Patient $i$ is observed at hours $t_{i1}<\dots<t_{in_i}$ with values
-$Z_i(t_{ij})\in\mathbb{R}^{p}$, where $p=52$ in the sepsis arm. Stays are of unequal length, so
-we represent patient $i$ by the piecewise-linear interpolant
-$f_i:[0,T^*]\to\mathbb{R}^{p}$ of their observations, with $T^*=24$ hours and the endpoints
-held constant outside the observed range.
-
-Two patients are compared in the weighted Hilbert space $L^2_w([0,T^*])$ with inner product
-$\langle h,g\rangle_w=\int_0^{T^*}w(t)\,\langle h(t),g(t)\rangle\,dt$ and weight
-
-\begin{equation}
-w(t)\;\propto\;\mathrm{cov}(t)^{4},\qquad
-\mathrm{cov}(t)=\frac{1}{n}\sum_{i=1}^{n}\mathbf{1}\!\left\{t\le \max_j t_{ij}\right\},
-\label{eq:weights}
-\end{equation}
-
-where $\mathrm{cov}(t)$ is the fraction of patients still under observation at $t$.
-
-The weight is a correctness device rather than a smoothing one. Padding every trajectory to the
-longest observed stay makes the tail of the window a comparison between the few patients still
-admitted and the many who have been discharged, and the null of the padded data is not the null
-of the observed data. In a simulation in which the generating process is identical in both arms and only the
-observation window shortens, the alarm rate is monotone in the shortening: from 0.055 at equal
-lengths to 0.805 at a quarter of the length, against a nominal 0.05, with the weight applied it
-stays between 0.05 and 0.095 throughout, and a genuine covariate shift is still detected in every
-stream \citep{ma2025methods}. The fourth power concentrates the comparison on the part of the stay
-that most patients actually reach; Appendix~S2 reports sensitivity to the exponent.
-
-\subsection{The distance}
-
-With a characteristic kernel on $L^2_w$,
-\begin{equation}
-k(f,g)=\exp\!\left(-\frac{\lVert f-g\rVert^{2}_{L^2_w}}{2\sigma^{2}}\right),
-\label{eq:kernel}
-\end{equation}
-the maximum mean discrepancy $\mmd_k(P,Q)$ is a metric on distributions and the associated
-two-sample test is consistent against any alternative $P\ne Q$ \citep{gretton2012,muandet2017}.
-We estimate it with the unbiased $U$-statistic
-
-\begin{equation}
-\widehat{\mmd}^{\,2}
-=\frac{1}{n_1(n_1-1)}\sum_{i\ne j}k(f_i,f_j)
-+\frac{1}{n_2(n_2-1)}\sum_{i\ne j}k(g_i,g_j)
--\frac{2}{n_1n_2}\sum_{i,j}k(f_i,g_j),
-\label{eq:ustat}
-\end{equation}
-
-which is what a batch statistic $T_b$ is. The bandwidth $\sigma$ is the median heuristic computed
-once on the pooled cohort and then held fixed. This is not a convenience: re-estimating
-$\sigma$ inside the permutation loop makes the statistic a function of the labels and destroys
-the exactness of the test below.
-
-\subsection{The null}
-
-The null distribution of a one-shot test is obtained by permuting patients between the two
-cohorts. Because \autoref{eq:ustat} is computed on whole trajectories, a permutation moves whole
-patients, and the resulting test is exact for any $\alpha$ under exchangeability. The cost is
-$O(Bn^2)$ for $B$ permutations, which is negligible at our sample sizes because the kernel is
-evaluated once and every permutation is a quadratic form in the same Gram matrix.
-
-The unit of permutation is the patient, not the row. Clinical time series are clustered: a
-patient contributes hundreds of correlated hourly rows, and permuting rows treats the effective
-sample size as 60{,}000 when it is closer to 2{,}000. In the sepsis arm the row-level test
-rejected in \emph{every one of 40 draws} from a single distribution, against 5\% at the patient
-level (Table~S7). This is not a loss of power; it is a test of the wrong hypothesis.
-
-\subsection{The sequential device}
-\label{sec:cusum}
-
-Let $T_1,T_2,\dots$ be the batch statistics, with
-$T_b=D(\mathcal{R},\mathcal{B}_b)$ as in \autoref{eq:ustat}. The one-sided CUSUM
-\citep{page1954} with allowance $k>0$ and limit $h>0$ is the recursion
-
-\begin{equation}
-S_0=0,\qquad
-S_b=\max\{0,\;S_{b-1}+Z_b-k\},\qquad
-Z_b=\frac{T_b-\mu_0}{\sigma_0},
-\label{eq:cusum}
-\end{equation}
-
-and the monitor alarms at the first index $b$ for which $S_b>h$. The run length is
-$\tau=\inf\{b:S_b>h\}$, and the classical summary of a chart is its average run length under the
-null, $\mathrm{ARL}_0=\mathbb{E}_0[\tau]$.
-
-\paragraph{Two conventions for the error rate.} A limit is usually specified through the average
-run length, so the free parameter is the \emph{per-observation} tail probability: $\alpha=0.05$ means
-that in steady state $5\%$ of looks exceed the limit. What a deployment experiences is whether
-\emph{any} alarm occurs during a monitoring period of $B$ looks. The two are related by
-$1-(1-\alpha)^{B}$ only under independence and differ by a factor of order $B$: over ten windows
-$\alpha=0.05$ per look becomes a $40.1\%$ chance of at least one alarm, against a realised $48.2\%$
-on fresh null streams (Table~S4). We therefore specify the per-period rate directly and state $B$
-alongside it; for the $1\%$ operating point used in the imaging arm the corresponding per-look level
-is $0.001$. \citet{ma2025methods} develops the distinction and its consequences.
-
-\paragraph{Two ways to set the limit, and their agreement.} Given a null density for the
-standardised statistic, the exact stationary run-length distribution follows from the CUSUM
-integral equation; the classical solution is the recursion of Brook and Evans
-\citep{brookevans1972}, solved here with a kernel density estimate of the standardised shadow draws.
-The alternative is the bootstrap quantile of the CUSUM maximum over simulated streams,
-\autoref{eq:threshold} below.
-
-The two agree closely. At $k=0.5$ and a per-period target of $1\%$ ($\alpha=0.001$ per look), the
-integral-equation limit is $4.93$ for the input channel and $5.87$ for the output channel, while the
-bootstrap gives $4.87$ and $6.17$. Evaluated on $4{,}000$ fresh null streams the two rules produce
-false-alarm rates of $0.55\%$ and $0.62\%$ for the input channel and $0.92\%$ and $0.62\%$ for the
-output channel --- both within Monte-Carlo error of the nominal $1\%$ (Table~S4). Two procedures,
-one of which assumes independent increments and one of which inherits whatever dependence the shared
-reference induces, agreeing to this degree is also evidence that the serial dependence here is mild.
-
-We use the bootstrap in what follows, because it needs no density estimate and is a single code path
-for every channel and every arm. The integral-equation solution is the check on it; Appendix~S13 gives both procedures with the numerical settings needed to reproduce them.
-
-\paragraph{The calibration data must be disjoint from the reference.} Either route needs a null
-distribution, and the obvious source --- windows drawn from the reference split itself --- is biased.
-A window that lies inside the reference set is closer to it than an incoming batch is: in the imaging
-arm such windows have $34\%$ smaller $\mmd^2$ spread than windows drawn from a monitoring split, so
-$\sigma_0$ is underestimated and the limit is set too low. The asymmetry is sharper on the sepsis
-arm, where the spread is $39\%$ narrower and the 99th percentile of the inside null lies below the
-mean of the outside null \citep{ma2025methods}. In our first implementation the effect was
-catastrophic --- calibrating Phase-I windows from the reference set produced \emph{10 of 10} alarms
-on a drift-free stream. Both arms therefore calibrate on a separate shadow pool that is
-never used as reference.
-
-\paragraph{Calibration of the limit.} Draw $N$ independent shadow streams of length $B$, run
-\autoref{eq:cusum} on each using the estimates $(\hat\mu_0,\hat\sigma_0)$ obtained from the shadow
-data, and set
-
-\begin{equation}
-\hat h_{1-\alpha}=\text{the }(1-\alpha)\text{ empirical quantile of }
-\max_{1\le b\le B}S_b .
-\label{eq:threshold}
-\end{equation}
-
-Because the maximum is taken over the whole stream, \autoref{eq:threshold} controls the probability
-that the monitor alarms at any point in a stream of length $B$, which is the quantity a deployment
-budgets: a monitor that alarms once a quarter is tolerable, one that alarms once a batch is not. With
-$N=500$ streams the Monte Carlo error of the quantile is small relative to the sampling error of the
-null draws it is computed from --- the resampling reduces noise in the quantile, not in the
-underlying null.
-
-\paragraph{The allowance.} The allowance $k$ is the chart's only tuning parameter: it sets the
-magnitude of shift the chart accumulates, and $k=0.5$ in units of $\sigma_0$ is the classical choice
-for a shift of roughly one standard deviation. We do not tune it. Table~S5 reports alarm rates over
-$k\in\{0.25,0.5,1.0\}$ and the ordering of the channels does not change.
-
-\paragraph{What we report instead of an out-of-control ARL.} We control $\mathrm{ARL}_0$ by
-construction, but we do not report an out-of-control run length. Such an ARL is defined relative to
-a nominated alternative and a nominated shift magnitude, and our alternatives are not shifts of known
-size in a known direction --- they are acquisition transforms, label-prior changes, charting
-artefacts and a decade of clinical practice. Quoting one would invite exactly the false precision
-this paper argues against. We report the empirical distribution of the run length instead: the
-fraction of streams that alarm at all, and the median and 90th percentile of the delay $\tau$ among
-those that do (Table~S14).
+Three of the construction choices deserve a sentence here because the results depend on them. The
+\emph{unit of permutation is the patient}: clinical time series are clustered, and a row-level test
+rejects in every one of 40 draws from a single distribution against 5\% at the patient level
+(Table~S7). The \emph{error rate is per stream}: over ten looks a per-look $\alpha=0.05$ is a 40\%
+chance of at least one alarm, not 5\%. And the \emph{calibration sample is disjoint from the
+reference}: windows drawn from inside the reference have a 39\% narrower spread on the sepsis arm,
+so the limit is set too low and a drift-free stream alarms on every look. Both the integral-equation
+and the bootstrap routes to the limit are computed in the appendix and agree; the bootstrap is used
+here.
 
 \subsection{Localisation}
 
@@ -508,37 +370,22 @@ procedure \citep{westfall1993} over the marginal tests --- one per variable, or 
 At each step the surviving hypotheses are tested with the studentised statistic, the maximum is
 compared against its permutation distribution computed jointly, and the largest contributor is
 removed; the sequence continues until no hypothesis is significant. The family-wise error rate is
-controlled in the strong sense. The mechanics are given in Appendix~S2; the point here is that
-this is the one capability the distance alone does not provide, and it is what makes a monitor's
-output actionable --- in the sepsis arm it identified potassium and sodium as the only variables
-surviving correction for the 2017--19 drift (\autoref{sec:family}).
+controlled in the strong sense. The mechanics are given in Appendix~S2; the point here is that this
+is the one capability the distance alone does not provide, and it is what makes a monitor's output
+actionable --- in the sepsis arm it identified potassium and sodium as the only variables surviving
+correction for the 2017--19 drift (\autoref{sec:family}).
 
 \subsection{The procedure in full}
 
-The six decisions above compose into one monitoring run. For a deployment the sequence is:
-
-\begin{enumerate}[leftmargin=1.6em,itemsep=1pt,topsep=3pt]
-\item \textbf{Freeze a reference.} Draw $\mathcal{R}$, $n_0$ patients from a period in which the
-model was accepted, and hold it fixed for the life of the monitor.
-\item \textbf{Reserve a shadow.} Draw a disjoint shadow pool $\mathcal{S}$ from the same period.
-It is used once, to calibrate $\hat\mu_0,\hat\sigma_0$ and the limit; it is never a reference.
-\item \textbf{Batch the stream.} Collect incoming patients into batches $\mathcal{B}_b$ of a fixed
-size $m$, one batch per monitoring look.
-\item \textbf{Compute the distance.} Form the kernel \autoref{eq:kernel} on $L^2_w$ and evaluate
-$T_b=\widehat{\mmd}^{\,2}(\mathcal{R},\mathcal{B}_b)$ by \autoref{eq:ustat}, with $\sigma$ fixed.
-For a one-shot audit, obtain a $p$-value by permuting patients as described in
-\autoref{sec:instrument}.
-\item \textbf{Standardise and accumulate.} Set $Z_b=(T_b-\hat\mu_0)/\hat\sigma_0$ with
-$(\hat\mu_0,\hat\sigma_0)$ estimated on $\mathcal{S}$, and update $S_b=\max\{0,S_{b-1}+Z_b-k\}$.
-\item \textbf{Alarm and localise.} Alarm when $S_b>\hat h_{1-\alpha}$, with $\hat h$ from
-\autoref{eq:threshold}; if the run is retrospective, follow the alarm with the step-down max-$T$
-procedure to name the variables and hours that moved.
-\end{enumerate}
-
-Steps 1--2 are where most implementations go wrong, for reasons that are invisible until they are
-measured: a reference reused as its own calibration set sets the limit too low, and a
-patient-hour treated as an independent sample makes the test reject almost surely. Both failure
-modes are quantified in \autoref{sec:pooled} and \autoref{sec:sample}.
+The decisions compose into one monitoring run. For a deployment the sequence is: freeze a reference;
+reserve a disjoint shadow and calibrate $(\hat\mu_0,\hat\sigma_0,\hat h)$ on it; batch the stream;
+compute $T_b$ for each batch; standardise $Z_b=(T_b-\hat\mu_0)/\hat\sigma_0$ and accumulate
+$S_b=\max\{0,S_{b-1}+Z_b-k\}$; alarm when $S_b>\hat h$; and, if the run is retrospective, follow the
+alarm with the step-down procedure to name the variables and hours that moved. Steps one and two are
+where most implementations go wrong, for reasons that are invisible until they are measured: a
+reference reused as its own calibration set sets the limit too low, and a patient-hour treated as an
+independent sample makes the test reject almost surely. Both failure modes are quantified in
+\autoref{sec:pooled} and \autoref{sec:sample}.
 
 \section{Two arms}
 \label{sec:arms}
@@ -595,23 +442,22 @@ frozen network, so that harm is measured on the same patients.
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.98\textwidth]{../results/figures/figc_harm.pdf}
-\caption{Monitor distance against model harm, both arms. The horizontal axis is a level-one
-statistic --- a kernel distance between covariate samples --- and the vertical axis is a
-level-three quantity, the change in discrimination, which reads the pair of score and outcome.
-The panels are therefore cross-level by construction: a level-one reading is used to predict a
-level-three quantity. Left: the acquisition ladder and the cross-site shift. Right: injected
+\caption{Monitor distance against model harm, both arms. The horizontal axis is a kernel distance
+between covariate samples and the vertical axis is the change in discrimination, which is
+defined on the pair of score and outcome. The panels therefore compare a statistic on the inputs
+with a quantity on the pair --- the comparison a deployment makes when it reads a data-drift
+alarm as a statement about the model. Left: the acquisition ladder and the cross-site shift. Right: injected
 shifts in sepsis. Neither panel supports reading a harm from a distance.}
 \label{fig:harm}
 \end{figure}
 
 \subsection{The controlled arm: 24 times the distance, a tenth of the harm}
 
-The monitor in both panels is a kernel two-sample distance on the inputs, a level-one statistic,
-while the quantity it is asked to predict is the change in discrimination, which is defined on
-the pair of score and outcome and is therefore level three. The comparison is cross-level by
-construction, and that is what a deployment does when it reads a data-drift alarm as a
-statement about the model. Appendix~S14 makes the mismatch explicit, reports the same
-comparison for a level-two monitor that reads the scores, and gives the condition under
+The monitor in both panels is a kernel two-sample distance on the inputs, while the quantity it
+is asked to predict is the change in discrimination, which is defined on the pair of score and
+outcome. The comparison is between those two kinds of object, and that is what a deployment does
+when it reads a data-drift alarm as a statement about the model. Appendix~S14 makes the mismatch explicit, reports the same
+comparison for a monitor that reads the scores, and gives the condition under
 which the ordering returns. Sweeping the acquisition transform over a 300-fold range of monitor
 distance leaves macro AUROC essentially unchanged (\autoref{fig:harm}, left). No level's patient-level bootstrap interval
 excludes zero. The most extreme under-exposure, gamma 0.40, sits at $\mmd^2=0.097$ and costs
@@ -628,16 +474,16 @@ distance. Blur, JPEG compression and down-sampling behave the same way: 0.146--0
 distance, 0.010--0.020 in harm. Ordered by distance, these shifts rank almost exactly
 backwards.
 
-\subsection{The observational arm: same distance, 288-fold difference in harm}
+\subsection{The observational arm: a third apart in distance, 288-fold difference in harm}
 
 In sepsis the same inversion appears without any dataset change. Temperature in Fahrenheit
-wipes out 84\% of the temperature values and moves the monitor to $\mmd^2=0.0297$; it costs
+wipes out 84\% of the temperature values and moves the monitor to $\mmd^2=0.0252$; it costs
 0.0004 AUROC. Charting GCS as the default value for every admission moves the monitor to
-0.0333 --- almost identical --- and costs 0.115 AUROC. Two shifts 11\% apart in distance differ
+0.0327 and costs 0.115 AUROC. Two shifts 30\% apart in distance differ
 by a factor of 288 in harm.
 
 A third comparison runs the other way: losing the entire laboratory block moves the monitor to
-0.150, four and a half times further than the GCS shift, and costs 0.015 AUROC, eight times
+0.193, six times further than the GCS shift, and costs 0.015 AUROC, eight times
 less.
 
 \subsection{Detection saturates}
@@ -771,13 +617,27 @@ Which metric & the verdict depends on the outcome measure & AUROC flat, AUPRC 0.
 \end{tabular}
 \end{table}
 
-\section{Implications for monitoring practice}
+\section{A reporting contract for drift monitors}
 \label{sec:implications}
 
-\emph{A monitoring report should state five things.} The statistic and the object it was
-computed on; the shift family it is sensitive to; the inferential unit; the sample size and the
-aggregation window; and the performance metric with its prevalence. Four of these are the
-hidden arguments; the fifth is the statistic itself.
+The audit above says what an alarm cannot support. What follows is what a monitoring report must
+state if its alarm is to be interpretable at all. The five items are the four hidden arguments of
+Section~\ref{sec:four} together with the statistic itself; each is necessary, in the sense that a
+reader not told it cannot tell what the number would have been had something else moved.
+
+\begin{enumerate}[leftmargin=2em]
+\item \textbf{The statistic, and the object it reads.} A distance on the covariates and a distance on
+the risk score rank the same harm differently.
+\item \textbf{The shift family the monitor is sensitive to.} Two families at the same distance can
+differ 288-fold in harm, and a threshold calibrated on one does not transfer to another
+(Section~\ref{sec:four}).
+\item \textbf{The inferential unit.} A row-level permutation on the same data rejects in every draw
+where the patient-level test holds at 5\% (Table~S7).
+\item \textbf{The sample size and the aggregation window.} Pooling changes the detection rate by an
+order of magnitude on the same shift (Section~\ref{sec:pooled}).
+\item \textbf{The performance metric, with its prevalence.} AUROC and AUPRC can disagree in direction
+on the same shift (Section~\ref{sec:metric}).
+\end{enumerate}
 
 \emph{A monitor should not be described as a proxy.} It measures the population. The honest
 claim is ``the population the model sees has moved in this direction, in these variables, at
